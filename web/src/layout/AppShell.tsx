@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ModalHost, openModal } from '@/components/ModalHost';
+import { useAuth } from '@/api/auth';
 import { CredentialsModal, SupportChatModal, SupportPhoneModal } from './ShellModals';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { type LucideIcon, BarChart3, BookOpen, ChevronDown, CircleHelp, ClipboardCheck, KeyRound, LogOut, MapPin, MessageCircle, Phone, Rocket, Search, Settings, ShoppingCart, Store, Bell, UserCircle, Users, Wallet, Warehouse } from 'lucide-react';
@@ -186,6 +187,8 @@ function readLang() {
 export function AppShell({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const toast = useToast();
+  const auth = useAuth();
+  const navTo = useNavigate();
   const [lang, setLang] = useState(readLang);
   const activeSec = SIDEBAR.find((s) => (s.key === 'settings' ? loc.pathname.startsWith('/settings') : s.items.some((i) => loc.pathname === i.path || loc.pathname.startsWith(i.path + '/'))));
   const notes = db.notifications;
@@ -262,7 +265,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <HoverPanel label="Меню пользователя" trigger={<><UserCircle size={20} /><ChevronDown size={14} /></>}>
             {(close) => (
               <>
-                <h6>Администратор</h6>
+                <h6>{auth.me ? `${auth.me.full_name} · ${auth.me.role_name}` : 'Демо-режим'}</h6>
                 <div style={{ padding: '4px 8px 8px' }}>
                   <select
                     className="select"
@@ -283,7 +286,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <option value="uz">Oʻzbekcha</option>
                   </select>
                 </div>
-                <button onClick={() => (openModal((c) => <CredentialsModal onClose={c} />), close())}>
+                <button onClick={() => (auth.mode === 'server' ? navTo('/change-password') : openModal((c) => <CredentialsModal onClose={c} />), close())}>
                   <KeyRound size={15} /> Логин и пароль
                 </button>
                 {USER_MENU.filter((u) => u.path !== '/notifications').map((u) => (
@@ -292,7 +295,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </Link>
                 ))}
                 <div className="nav-sep" />
-                <Link to="/login" onClick={close}>
+                <Link to="/login" onClick={(e) => { close(); if (auth.mode === 'server') { e.preventDefault(); auth.logout().then(() => navTo('/login')); } }}>
                   <LogOut size={15} /> Выход
                 </Link>
               </>

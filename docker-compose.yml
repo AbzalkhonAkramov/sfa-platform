@@ -1,0 +1,34 @@
+# Локальная разработка: `docker compose up -d db` — только база; `docker compose up -d` — база и сервер.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: agentify
+      POSTGRES_USER: agentify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentify}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentify -d agentify"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentify:${POSTGRES_PASSWORD:-agentify}@db:5432/agentify
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

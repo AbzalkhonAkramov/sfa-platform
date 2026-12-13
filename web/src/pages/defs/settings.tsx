@@ -11,6 +11,8 @@ import { db, newId, ROLES } from '@/mocks/db';
 import { options } from '@/api/client';
 import { Badge, Kpi, Modal, MultiSelect, PageHeader, Tabs, useToast } from '@/components/ui';
 import { openModal } from '@/components/ModalHost';
+import { isServerMode } from '@/api/auth';
+import { resetUserPassword } from '@/api/remote';
 import { FieldGrid, FormModal } from '@/components/Form';
 import { DataTable } from '@/components/DataTable';
 import { downloadCsv, money } from '@/format';
@@ -810,6 +812,41 @@ function BackupPage() {
   );
 }
 
+function TempPasswordModal({ items, onClose }: { items: { login: string; password: string }[]; onClose: () => void }) {
+  const toast = useToast();
+  const text = items.map((i) => `${i.login}: ${i.password}`).join('\n');
+  return (
+    <Modal
+      title={items.length > 1 ? 'Временные пароли' : 'Временный пароль'}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={() => navigator.clipboard?.writeText(text).then(() => toast('Скопировано'))}>
+            Скопировать
+          </button>
+          <button className="btn primary" onClick={onClose}>
+            Готово
+          </button>
+        </>
+      }
+    >
+      <div className="alert warn">Пароль показывается один раз. Передайте его сотруднику лично — при первом входе система попросит придумать свой.</div>
+      <table className="tbl">
+        <tbody>
+          {items.map((i) => (
+            <tr key={i.login}>
+              <td>{i.login}</td>
+              <td>
+                <code style={{ fontSize: 16 }}>{i.password}</code>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </Modal>
+  );
+}
+
 const usersDef: ListDef = {
   title: 'Пользователи',
   collection: 'users',
@@ -820,14 +857,33 @@ const usersDef: ListDef = {
     { key: 'phone', title: 'Телефон' },
     { key: 'email', title: 'Email' },
     { key: 'active', title: 'Активный', kind: 'bool' },
+    { key: 'lastLogin', title: 'Последний вход', kind: 'datetime', hidden: true },
+    { key: 'mustChange', title: 'Временный пароль', kind: 'bool', hidden: true },
   ],
   filters: [{ key: 'role', label: 'Роль', options: ROLES }],
+  afterCreate: (row) => {
+    if (row.tempPassword) openModal((close) => <TempPasswordModal items={[{ login: row.login, password: row.tempPassword }]} onClose={close} />);
+  },
+  bulk: [
+    {
+      label: 'Сбросить пароль',
+      confirm: 'Сбросить пароль выбранным пользователям? Будут выданы временные пароли, все их сеансы завершатся.',
+      onRun: async (ids, rows) => {
+        if (!isServerMode()) return;
+        const items: { login: string; password: string }[] = [];
+        for (const id of ids) items.push({ login: rows.find((r) => r.id === id)?.login ?? id, password: await resetUserPassword(id) });
+        openModal((close) => <TempPasswordModal items={items} onClose={close} />);
+      },
+    },
+    { label: 'Деактивировать', patch: { active: false }, confirm: 'Деактивировать выбранных пользователей? Они сразу потеряют доступ.' },
+    { label: 'Активировать', patch: { active: true } },
+  ],
   create: {
     title: 'Пользователь',
     fields: [
       { key: 'name', label: 'Ф.И.О.', required: true },
       { key: 'login', label: 'Логин', required: true },
-      { key: 'password', label: 'Пароль', placeholder: 'задаётся при первом входе' },
+      { key: 'password', label: 'Пароль (пусто — выдать временный)', type: 'password', placeholder: 'не короче 8 символов, буквы и цифры' },
       { key: 'role', label: 'Роль', type: 'select', options: ROLES, required: true },
       { key: 'phone', label: 'Телефон', type: 'phone' },
       { key: 'email', label: 'Email' },

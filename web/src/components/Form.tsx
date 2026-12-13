@@ -82,7 +82,8 @@ export function FieldInput({ f, value, onChange }: { f: FieldDef; value: any; on
       input = (
         <input
           className="input"
-          type={t === 'number' || t === 'money' ? 'number' : t === 'date' ? 'date' : t === 'datetime' ? 'datetime-local' : t === 'color' ? 'color' : t === 'phone' ? 'tel' : 'text'}
+          type={t === 'number' || t === 'money' ? 'number' : t === 'date' ? 'date' : t === 'datetime' ? 'datetime-local' : t === 'color' ? 'color' : t === 'phone' ? 'tel' : t === 'password' ? 'password' : 'text'}
+          autoComplete={t === 'password' ? 'new-password' : undefined}
           value={value ?? ''}
           placeholder={f.placeholder ?? (t === 'phone' ? '+998' : '')}
           onChange={(e) => onChange(t === 'number' || t === 'money' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}

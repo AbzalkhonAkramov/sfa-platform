@@ -1,0 +1,33 @@
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+
+from app.core.config import get_settings
+from app.core.db import engine
+from app.modules.identity import router_access, router_auth, router_users
+
+
+def create_app() -> FastAPI:
+    s = get_settings()
+    app = FastAPI(
+        title="Agentify API",
+        version="0.1.0",
+        docs_url=None if s.is_prod else "/api/docs",
+        openapi_url=None if s.is_prod else "/api/openapi.json",
+    )
+    app.add_middleware(
+        CORSMiddleware, allow_origins=s.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
+    )
+    for r in (router_auth.router, router_users.router, router_access.router):
+        app.include_router(r, prefix="/api")
+
+    @app.get("/api/health", tags=["system"])
+    async def health() -> dict:
+        async with engine.connect() as c:
+            await c.execute(text("select 1"))
+        return {"status": "ok"}
+
+    return app
+
+
+app = create_app()

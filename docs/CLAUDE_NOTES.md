@@ -91,3 +91,11 @@
 - Печать: `/print/:kind` (`PrintPage.tsx`, `lib/print.ts`): invoice, load-sheet, expeditor-sheet, registry, receipt, doc, reconciliation, qr.
 - `ListDef`: `bulk[].form/patchFrom`, `extraButtons[].onClick(rows, selected)`, `importSpec`, `detail`. Глобальные окна — `openModal()` (`components/ModalHost.tsx`).
 - Импорт CSV: `ImportModal` + `ImportSpec` (`pages/defs/importSpecs.ts` для заказов/возвратов/статусов/остатков); утилиты `lib/files.ts`.
+
+### Сервер (backend/) — этап 1 «Основа», 13.12.2026
+- Git: ветка `main` (веб на mock), работа над сервером — ветка `backend-foundation`.
+- backend/: FastAPI + SQLAlchemy async + Alembic + uv; схемы БД по модулям (`identity`, `system`). БД в Docker на 127.0.0.1:5433 (порт 5432 занят другим проектом), тестовая база `agentify_test`.
+- Готово: auth (access JWT 15 мин + refresh с ротацией в httpOnly cookie / в теле для mobile), блокировка после 5 ошибок, пользователи, роли/права (каталог `identity/catalog.py`, команда `python -m app.cli sync-access`), журнал действий. 19 тестов.
+- Веб: `api/http.ts` (токен в памяти, авто-refresh), `api/auth.tsx` (режим server/demo по /api/health; в prod только server), `api/remote.ts` — коллекции на сервере (пока `users`). Страницы /login, /change-password, guard `RequireAuth`, «Контроль доступа» — `AccessServerPage`.
+- Локальный dev-админ: `backend/var/dev-admin.txt` (gitignored). Первого админа на сервере создаёт пользователь: `python -m app.cli create-admin`.
+- Дальше: этап 2 — справочники (товары, цены, склады, направления, сотрудники, клиенты) в REMOTE.

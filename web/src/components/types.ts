@@ -22,7 +22,7 @@ export type FilterDef = {
   type?: 'multi' | 'single' | 'daterange' | 'text';
 };
 
-export type FieldType = 'text' | 'number' | 'money' | 'select' | 'multi' | 'date' | 'datetime' | 'checkbox' | 'textarea' | 'phone' | 'weekdays' | 'map' | 'color' | 'file' | 'title';
+export type FieldType = 'text' | 'number' | 'money' | 'select' | 'multi' | 'date' | 'datetime' | 'checkbox' | 'textarea' | 'phone' | 'weekdays' | 'map' | 'color' | 'file' | 'title' | 'password';
 export type FieldDef = {
   key: string;
   label: string;
@@ -70,6 +70,8 @@ export type ListDef = {
   importSpec?: import('@/pages/ListPage').ImportSpec;
   bulk?: BulkAction[];
   rowLink?: (row: Row) => string;
+  /** после успешного создания (например, показать временный пароль) */
+  afterCreate?: (row: Row) => void;
   /** карточка записи в модальном окне по клику на строку */
   detail?: (row: Row, close: () => void) => import('react').ReactNode;
   editable?: boolean; // rows open edit form

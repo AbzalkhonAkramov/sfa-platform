@@ -4,6 +4,7 @@ import { Columns3, Download, Plus, Search, Upload } from 'lucide-react';
 import { ColumnSettingsModal, useColumnSettings } from '@/components/ColumnSettings';
 import type { FieldDef, ListDef, Row } from '@/components/types';
 import { downloadTemplate, parseCsv, readText, toNumber } from '@/lib/files';
+import { errorText } from '@/api/http';
 import { DataTable } from '@/components/DataTable';
 import { FormModal } from '@/components/Form';
 import { Dropdown, Kpi, Modal, MultiSelect, PageHeader, SplitButton, Tabs, useToast } from '@/components/ui';
@@ -211,12 +212,16 @@ export function ListPage({ def }: { def: ListDef }) {
 
   const runBulk = (b: NonNullable<ListDef['bulk']>[number]) => {
     if (b.form) return setBulkForm(b);
-    const go = () => {
-      if (b.remove) m.remove.mutate(selected);
-      else if (b.patch) m.bulk.mutate({ ids: selected, patch: typeof b.patch === 'function' ? b.patch(selected) : b.patch });
-      b.onRun?.(selected, rows.filter((r) => selected.includes(r.id)));
-      toast(`${b.label}: ${selected.length} шт.`);
-      setSelected([]);
+    const go = async () => {
+      try {
+        if (b.remove) await m.remove.mutateAsync(selected);
+        else if (b.patch) await m.bulk.mutateAsync({ ids: selected, patch: typeof b.patch === 'function' ? b.patch(selected) : b.patch });
+        b.onRun?.(selected, rows.filter((r) => selected.includes(r.id)));
+        toast(`${b.label}: ${selected.length} шт.`);
+        setSelected([]);
+      } catch (e) {
+        toast(errorText(e));
+      }
     };
     if (b.confirm || b.remove) setConfirm({ label: b.confirm ?? `Удалить выбранные записи (${selected.length})?`, run: go });
     else go();
@@ -362,11 +367,17 @@ export function ListPage({ def }: { def: ListDef }) {
           def={{ ...createDef, title: form === 'new' ? createDef.title : `${createDef.title}: изменить` }}
           initial={form === 'new' ? undefined : form}
           onClose={() => setForm(null)}
-          onSave={(v, more) => {
-            if (form === 'new') m.create.mutate({ ...v, createdAt: new Date().toISOString() });
-            else m.update.mutate({ id: form.id, patch: v });
-            toast('Сохранено');
-            if (!more) setForm(null);
+          onSave={async (v, more) => {
+            try {
+              if (form === 'new') {
+                const row = await m.create.mutateAsync({ ...v, createdAt: new Date().toISOString() });
+                def.afterCreate?.(row);
+              } else await m.update.mutateAsync({ id: form.id, patch: v });
+              toast('Сохранено');
+              if (!more) setForm(null);
+            } catch (e) {
+              toast(errorText(e));
+            }
           }}
         />
       )}
@@ -382,13 +393,17 @@ export function ListPage({ def }: { def: ListDef }) {
         <FormModal
           def={{ title: `${bulkForm.label}: ${selected.length} шт.`, fields: bulkForm.form! }}
           onClose={() => setBulkForm(null)}
-          onSave={(v) => {
+          onSave={async (v) => {
             const patch = bulkForm.patchFrom ? bulkForm.patchFrom(v) : v;
-            if (Object.keys(patch).length) m.bulk.mutate({ ids: selected, patch });
-            bulkForm.onRun?.(selected, rows.filter((r) => selected.includes(r.id)), v);
-            toast(`${bulkForm.label}: ${selected.length} шт.`);
-            setBulkForm(null);
-            setSelected([]);
+            try {
+              if (Object.keys(patch).length) await m.bulk.mutateAsync({ ids: selected, patch });
+              bulkForm.onRun?.(selected, rows.filter((r) => selected.includes(r.id)), v);
+              toast(`${bulkForm.label}: ${selected.length} шт.`);
+              setBulkForm(null);
+              setSelected([]);
+            } catch (e) {
+              toast(errorText(e));
+            }
           }}
         />
       )}

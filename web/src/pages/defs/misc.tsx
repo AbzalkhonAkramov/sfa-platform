@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ListPage } from '@/pages/ListPage';
 import { DataTable } from '@/components/DataTable';
@@ -7,6 +7,8 @@ import { MapView } from '@/components/MapView';
 import { Kpi, MultiSelect, PageHeader, Seg, useToast } from '@/components/ui';
 import { db, ROLES } from '@/mocks/db';
 import { options } from '@/api/client';
+import { isServerMode } from '@/api/auth';
+import { AccessServerPage } from '@/pages/AccessServerPage';
 import { dateTime, money } from '@/format';
 
 const C = ['#3b4fd9', '#11703f', '#d9a20b', '#b42318', '#7a5af8', '#0e9384'];
@@ -352,39 +354,13 @@ function AccessPage() {
   );
 }
 
-function LoginPage() {
-  const nav = useNavigate();
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--nav)', padding: 16 }}>
-      <form className="card card-pad" style={{ width: 380, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 14 }} onSubmit={(e) => (e.preventDefault(), nav('/dashboard'))}>
-        <div className="row">
-          <span className="rail-logo" style={{ margin: 0 }}>A</span>
-          <h1 style={{ fontSize: 22 }}>Agentify</h1>
-        </div>
-        <label className="field">
-          Логин
-          <input className="input" autoComplete="username" required />
-        </label>
-        <label className="field">
-          Пароль
-          <input className="input" type="password" autoComplete="current-password" required />
-        </label>
-        <button className="btn primary" type="submit">
-          Войти
-        </button>
-        <span className="small muted">Демо-режим: вход без проверки, данные вымышленные.</span>
-      </form>
-    </div>
-  );
-}
-
 export const miscPages: Record<string, () => ReactNode> = {
   '/dashboard': () => <SupervisorDashboard />,
   '/dashboard/sales': () => <SalesDashboard />,
   '/dashboard/finance': () => <FinanceDashboard />,
   '/gps': () => <GpsPage />,
   '/gps/tracks': () => <TracksPage />,
-  '/access': () => <AccessPage />,
+  '/access': () => (isServerMode() ? <AccessServerPage /> : <AccessPage />),
   '/notifications': () => (
     <ListPage
       def={{
@@ -418,4 +394,3 @@ export const miscPages: Record<string, () => ReactNode> = {
   ),
 };
 
-export { LoginPage };

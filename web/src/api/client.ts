@@ -1,28 +1,47 @@
-// API facade. Today it serves the in-memory mock db; later each function
-// becomes a fetch() to the FastAPI backend with the same signature.
+// Фасад API: коллекции из REMOTE идут на сервер (когда он запущен),
+// остальные пока работают на mock-данных с той же сигнатурой.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { db, newId, type Row } from '@/mocks/db';
+import { isServerMode } from './auth';
+import { REMOTE } from './remote';
+
+const remote = (collection: string) => (isServerMode() ? REMOTE[collection] : undefined);
 
 const delay = <T,>(v: T, ms = 120) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
 
 export const api = {
-  list: (collection: string) => delay(db[collection] ?? []),
-  get: (collection: string, id: string) => delay((db[collection] ?? []).find((r) => r.id === id) ?? null),
-  create: (collection: string, data: Partial<Row>) => {
+  list: (collection: string): Promise<Row[]> => remote(collection)?.list() ?? delay(db[collection] ?? []),
+  get: async (collection: string, id: string): Promise<Row | null> => {
+    const r = remote(collection);
+    if (r) return (await r.list()).find((x) => x.id === id) ?? null;
+    return delay((db[collection] ?? []).find((r) => r.id === id) ?? null);
+  },
+  create: (collection: string, data: Partial<Row>): Promise<Row> => {
+    const r = remote(collection);
+    if (r) return r.create(data);
     const row = { id: newId(collection), active: true, ...data } as Row;
     (db[collection] ??= []).unshift(row);
     return delay(row);
   },
-  update: (collection: string, id: string, patch: Partial<Row>) => {
+  update: (collection: string, id: string, patch: Partial<Row>): Promise<Row | null> => {
+    const r = remote(collection);
+    if (r) return r.update(id, patch);
     const row = (db[collection] ?? []).find((r) => r.id === id);
     if (row) Object.assign(row, patch);
     return delay(row ?? null);
   },
-  bulkUpdate: (collection: string, ids: string[], patch: Partial<Row>) => {
+  bulkUpdate: async (collection: string, ids: string[], patch: Partial<Row>): Promise<number> => {
+    const r = remote(collection);
+    if (r) {
+      for (const id of ids) await r.update(id, patch);
+      return ids.length;
+    }
     (db[collection] ?? []).forEach((r) => ids.includes(r.id) && Object.assign(r, patch));
     return delay(ids.length);
   },
-  remove: (collection: string, ids: string[]) => {
+  remove: (collection: string, ids: string[]): Promise<number> => {
+    const r = remote(collection);
+    if (r?.remove) return r.remove(ids);
     db[collection] = (db[collection] ?? []).filter((r) => !ids.includes(r.id));
     return delay(ids.length);
   },
