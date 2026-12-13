@@ -1,0 +1,93 @@
+# Заметки для Claude — пересоздание SalesDoctor-подобной платформы
+
+Читать перед любой работой над `/Users/mellionte/sfa-platform`. ТЗ: `docs/TZ.md`.
+
+## Правила работы
+- Отвечать пользователю **по-русски**.
+- Референс: `https://yevrotek.salesdoc.io/` (пользователь залогинен в Chrome). Это **боевой кабинет реального дистрибьютора** (EUROTEK, Наманган, ~2 800 клиентов, 16 агентов).
+  - Только просмотр. **Никогда не нажимать «Сохранить», «Удалить», «Подтвердить», не менять статусы, не применять групповую обработку.** Формы открывать можно, закрывать через Escape / уход со страницы (`navigate` с `force: true` только если введённого нами нет).
+  - Не копировать реальные данные (имена клиентов, телефоны, суммы) в код, seed или доки.
+  - Не копировать бренд/логотип/тексты SalesDoctor — только функционал.
+- Попапы «Уведомления браузера» на сайте — игнорировать (не нажимать «Разрешить»).
+- JS-инструмент Chrome блокирует вывод, если там есть `href` целиком/query-строки — брать `new URL(a.href).pathname`, выводить порциями ≤ ~900 символов (лимит вывода), сохранять в `window.__x` и читать срезами.
+
+## Карта URL референса (для повторной сверки)
+- Дашборды: `/dashboard/supervayzer`, `/dashboard/sales`, `/dashboard/finans`, биллинг `/dashboard/billing`, уведомления `/dashboard/view/notificationCenter`
+- Заявки: `/orders/list`, просмотр `/orders/view/viewOrder?id=…`, создание `/orders/view/createOrder`, возврат с полки `/orders/recoveryOrder/create`, обмен `/orders/recoveryOrder/createReplace`, отказы `/orders/rejects`, онлайн `/onlineOrder/order`, карта `/orders/view/onMap`, рейсы `/orders/view/trips`, импорт `/orders/importOrder`
+- Склад: `/warehouse/list`, остатки `/stock/stock/detail`, поступления `/warehouse/view/listPurchase` (создание `/warehouse/view/createPurchase`), черновики `/warehouse/view/purchaseDraft`, корректировки `/warehouse/view/listAdjustment`, перемещения `/warehouse/view/exchangeList`, списания `/stock/excretion`, возврат поставщику `/stock/purchase/refund`, партии `/stock/lotReport`
+- Маркировка: `/markirovka/view/incomingInvoices`, `/markirovka/view/outgoingInvoices`
+- Клиенты: `/clients/client`, неподтверждённые `/clients/approval`, карта `/clients/view/clientMap`, визиты `/clients/agentRoute`, оборудование `/inventory/list`, остатки ТТ `/clients/stock`, дубликаты `/clients/client/duplicate`, тара `/clients/taradoc`, SMS `/sms/view/list`
+- Команда: `/staff/view/agent` (кнопка «Конфигурация» = настройки моб. приложения, 13 разделов), `/staff/view/supervisor`, `/staff/view/expeditor`, `/staff/view/balance`, KPI `/agents/kpiNew`, `/dashboard/kpi`, лимиты `/agents/limit`, задачи `/agents/taskNew`
+- Планы: `/planning`, `/planning/monthly2`, `/planning/outlet`, `/stock/planProduct`
+- Аудит: `/audit/audits`, `/audit/facing`, `/audit/sku`, `/audit/price`, `/audit/pollResult`, `/audit/storecheck`, `/audit/settings`, `/audit/photoReport`
+- Финансы: оплаты `/clients/finans`, акт сверки `/clients/finans/revise2`, обороты `/clients/finans/report`, нач. балансы `/clients/finans/initialBalans`, балансы `/clients/transactions`, кассы `/clients/finans/cashbox`, подтверждение `/payment/approval`, поставщики `/clients/shipper`, `/clients/shipperFinans*`, расходы `/finans/consumption`, статьи `/finans/consumption/category/`, P&L `/finans/pnl`, баланс бизнеса `/finans/view/businessBalance`
+- GPS: `/gps2/monitoring`, `/gps/monitoring`
+- Отчёты: `/report/*` (≈40 шт., список в ТЗ §12), конструктор `/report/reportBuilder`
+- Настройки: `/settings/diler` + 33 пункта (`/settings/currency`, `/unit`, `/city`, `/clientCategory`, `/clientType`, `/view/productCategory`, `/view/product`, `/view/priceType`, `/prices`, `/reject`, `/rejectDefect`, `/photoReportCategory`, `/inventoryType`, `/bonus`, `/rlpBonus`, `/user`, `/partners/list`, `/orderComment`, `/closed`, `/taskType/newTaskType`, `/tradeDirection`, `/channel`, `/productCaseType`, `/knowledgeCategory`, `/knowledgePost`, `/integration`, `/printer`, `/tara`, `/inventoryGroup`, `/view/tag`, `/applications`, `/backup`)
+- Доступ: `/access/frontend/permissionUsers` (дерево прав на пользователя), журнал API `/api/apiLog/index`
+
+## Наблюдения (неочевидное)
+- В UI много «версия 1 / Новый» — у них идёт миграция со старого Yii-UI на новый Vue. Копируем только «Новые» версии экранов.
+- ID сущностей вида `d0_123` (префикс филиала/сервера). У нас — UUID + `code`.
+- Статусы заказа фиксированные (Новый/Отгружен/Доставлен/Возврат/Отменён) + отдельный настраиваемый «доп. статус».
+- Остаток: «Фактический» − «Новые заявки» = «Доступно для продаж» → резерв по статусу «Новый».
+- Агенты привязаны к клиенту слотами Агент1..3 со своими днями — один клиент обслуживается несколькими направлениями торговли.
+- Оплаты из поля всегда проходят «подтверждение» кассиром.
+- Тип цены несёт валюту (способ оплаты). Цена устанавливается списком на дату (история цен).
+- Тип кнопок количества в приложении — настройка компании.
+- P&L считается асинхронно («отчёт готовится, обновится через 1–2 мин») → у нас фоновые задачи для тяжёлых отчётов.
+
+## Связь с существующими проектами
+- `/Users/mellionte/warehouse-erp` — тот же стек (FastAPI + React/Vite + Flutter BLoC). Мобильное приложение агента брать оттуда как основу (auth, customers, orders, photo_report, returns, l10n ru/uz). **Внимание:** в warehouse-erp финчасть специально удалена — это НЕ распространяется на новый проект, здесь финансы нужны (если пользователь не скажет иное).
+- `/Users/mellionte/retailplatform` — пример offline-first на Flutter (Drift + Riverpod). Идеи синхронизации можно взять оттуда.
+
+## Решения заказчика (13.12.2026)
+- Продукт называется **Agentify**. Один дистрибьютор (без тенантов/биллинга, без tenant_id).
+- Финансы — полностью. Модульный монолит (FastAPI) + воркеры. Стек как в warehouse-erp.
+- Дедлайна нет. Маркировка, ЭСФ, SMS — НЕ делать.
+- Перенос данных из SalesDoctor нужен (через Excel-выгрузки, legacy_id, дата отсечки) — ТЗ §13a.
+
+## Решения раунд 2 (13.12.2026)
+- Склад списывается и долг растёт при «Отгружен».
+- Заказ уходит на одобрение менеджеру ТОЛЬКО при нарушении правил (статус «На одобрении»), иначе сразу «Новый».
+- Валюта только UZS (USD отменён пользователем явно — не добавлять).
+- Оплаты: наличные агенту/экспедитору (подтверждение кассиром), перечисление, консигнация/отсрочка.
+- Мобильное приложение только у агента (включая van-selling и аудит полки). Экспедитор/мерчендайзер — через веб.
+- Нужны все: van-selling, GPS, аудит, оборудование+тара.
+- Mobile = копия warehouse-erp/mobile в sfa-platform/mobile + офлайн-слой (Drift). Оригинал warehouse-erp не трогать.
+- Отдельный репозиторий /Users/mellionte/sfa-platform.
+
+## Открытые вопросы
+- см. раунд 3 в чате.
+
+## Решения раунд 3 (13.12.2026)
+- Склад = направление торговли (+ склады van-selling агентов).
+- Партии FIFO + срок годности, себестоимость по партиям.
+- Хостинг: один VPS + Docker Compose.
+- Порядок: ТЗ → дизайн UI → ERD → каркас. Код не писать до утверждения ERD/дизайна.
+
+## Дизайн и ERD (13.12.2026)
+- ERD: `docs/ERD.md` (9 модулей, mermaid). Открытые: долг уменьшается неподтверждённой оплатой сразу или после кассира; баланс клиента по направлениям или общий.
+- Дизайн-холст: https://claude.ai/artifact/913uQeV8Co6hFuq63DsJZe — 7 досок: Web «Заявки», «Новый заказ», «Дашборд супервайзера»; Mobile «Маршрут дня», «Визит», «Заказ»; «Основы» (Inter, навигация #12161F, акцент #3B4FD9, цвета статусов). Исходники в scratchpad — актуальную версию брать через Artifact read.
+- Следующий шаг после утверждения: каркас (этап 0).
+
+## Решения раунд 4 (13.12.2026)
+- Неподтверждённая оплата долг НЕ уменьшает: ledger-проводка создаётся только при подтверждении кассиром.
+- Баланс клиента общий (лимиты/блокировки по общему) + разрез по направлениям в отчётах/акте сверки.
+- warehouse-erp backend и web НЕ используем. Mobile — копия warehouse-erp/mobile (как решили).
+- Web = рабочий React-фронтенд со ВСЕМИ страницами SalesDoctor (структура/раскладка как в SD: узкое меню иконками слева с выпадающими разделами, верхнее меню, фильтры над таблицами), стиль Agentify (Inter, #12161F, #3B4FD9). Пока backend нет — mock API.
+
+## Веб-фронтенд (web/) — состояние на 13.12.2026
+- Запуск: `cd web && npm run dev` → http://localhost:5180 (мок-данные, бэкенда пока нет).
+- Структура: `nav/menu.ts` (всё меню) → `pages/registry.tsx` (путь → страница) → `pages/defs/*.tsx` по модулям.
+- Типовые страницы описываются `ListDef` и рендерятся `ListPage`; документы — `DocumentEditor`.
+- Данные только через `api/client.ts` (useList/useMutate) — при подключении бэкенда меняется только этот файл.
+- Проверка: все 162 пункта меню + детальные страницы (170 маршрутов) открываются без ошибок; `npm run typecheck` и `npm run build` проходят.
+
+### Рабочие кнопки и карточки (13.12.2026)
+- Карточки складских документов: `pages/defs/warehouseDocs.tsx` — `/warehouse/<раздел>/:id`, `/edit`, `/history`; строки в `db.docLines`.
+- Карточки: оплата `/finance/payments/:id`, рейс `/orders/trips/:id` (`pages/defs/details.tsx`); модальные карточки визита/фотоотчёта/отказа через `ListDef.detail`.
+- Заказ: `/orders/:id/edit`, `/orders/new?copy=<id>`, `?client=<id>`, `?action=quick|partial`; журнал статусов `order.statusLog`.
+- Печать: `/print/:kind` (`PrintPage.tsx`, `lib/print.ts`): invoice, load-sheet, expeditor-sheet, registry, receipt, doc, reconciliation, qr.
+- `ListDef`: `bulk[].form/patchFrom`, `extraButtons[].onClick(rows, selected)`, `importSpec`, `detail`. Глобальные окна — `openModal()` (`components/ModalHost.tsx`).
+- Импорт CSV: `ImportModal` + `ImportSpec` (`pages/defs/importSpecs.ts` для заказов/возвратов/статусов/остатков); утилиты `lib/files.ts`.

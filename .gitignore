@@ -1,0 +1,21 @@
+# зависимости и сборка
+node_modules/
+dist/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# секреты и локальные настройки
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# прочее
+.DS_Store
+*.log
+backend/var/
