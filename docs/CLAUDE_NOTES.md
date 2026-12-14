@@ -121,3 +121,16 @@
 - Себестоимость (value, unit_cost, cost_sum) отдаётся только с правом `warehouse.cost`.
 - Веб: `web/src/api/stockDocs.ts`; страницы документов (`warehouseDocs.tsx`) в серверном режиме работают через API (+ «Отменить проведение», история из журнала аудита). «Остатки на дату» и «Движение товаров» — `ServerReport` с датами.
 - Пока на mock: импорт остатков/поступлений из Excel, закрытие периодов (не проверяется сервером), автонаценка по типу цены продажи, отчёты склада (финансовый, материальный, pivot).
+
+## Этап 4 — заказы (backend + web server mode)
+- `app/modules/sales/`: models (Trip, SalesOrder, SalesOrderLine, SalesOrderStatusLog), service.py (сборка, правила, резерв, переходы), router.py.
+- API: `/api/orders` (GET фильтры status/kind/agent_id/ids/trip_id/q/with_lines; POST; PUT только pending_approval/new; PATCH быстрые поля),
+  `/api/orders/{id}/actions/{approve|reject|ship|deliver|cancel|return|reopen|partial_return}`, `/api/orders/bulk` (каждый заказ — своя транзакция),
+  `/api/trips` (+ PATCH, PUT `/trips/{id}/orders` — только отгруженные, порядок = порядок доставки). Номера ORD-000001 / TR-00001 (sales.order_seq / trip_seq).
+- Нарушения → «На одобрении»: клиент не подтверждён, нет остатка (available = on_hand − reserved), лимит долга (`svc.client_debt` = 0 до этапа 5!), цена ниже прайса.
+- Резерв: sale/exchange в pending/new. Ship: FIFO consume doc_type="order"; exchange — приход на склад брака; shelf_return — приход по средней себестоимости.
+  Cancel/return после отгрузки и reopen из shipped = `stock.reverse` (движения помечаются `reversed_at`, повторное сторно их не трогает).
+- `stock_lot.doc_id` больше без FK (партия может прийти из заказа), есть `doc_type`.
+- Видимость: роль agent/expeditor видит только свои заказы (Employee.user_id); агент всегда создаёт на себя. cost_total скрыт без warehouse.cost.
+- Web: `src/api/orders.ts` (ORDER_ADAPTERS orders/trips, ordersApi, tripsApi, printOrderIds со snapshot для окна печати, bulk через /orders/bulk).
+  Preload группами: сначала рейсы, потом заказы. TODO этап 5: долг клиента в правилах и «Приход в кассу» из списка заявок (пока мок).

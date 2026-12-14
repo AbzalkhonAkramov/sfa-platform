@@ -808,6 +808,7 @@ class LotRow(BaseModel):
     unit_cost: Decimal | None
     qty_in: Decimal
     qty_left: Decimal
+    doc_type: str | None
     doc_id: uuid.UUID | None
     doc_number: str | None
 
@@ -831,6 +832,15 @@ async def get_lots(
     if product_id:
         q = q.where(StockLot.product_id.in_(product_id))
     q = q.order_by(StockLot.warehouse_id, StockLot.product_id, StockLot.received_at, StockLot.created_at).limit(limit)
+    rows = (await session.execute(q)).all()
+    # партии из возвратов по заказам: номер заказа
+    order_ids = [lot.doc_id for lot, _ in rows if lot.doc_type == "order" and lot.doc_id]
+    order_numbers: dict = {}
+    if order_ids:
+        res = await session.execute(
+            text("SELECT id, number FROM sales.sales_order WHERE id = ANY(:ids)"), {"ids": order_ids}
+        )
+        order_numbers = dict(res.all())
     return [
         LotRow(
             id=lot.id,
@@ -841,10 +851,11 @@ async def get_lots(
             unit_cost=lot.unit_cost if see_cost else None,
             qty_in=lot.qty_in,
             qty_left=lot.qty_left,
+            doc_type=lot.doc_type,
             doc_id=lot.doc_id,
-            doc_number=number,
+            doc_number=number or order_numbers.get(lot.doc_id),
         )
-        for lot, number in (await session.execute(q)).all()
+        for lot, number in rows
     ]
 
 

@@ -6,6 +6,8 @@ import { db, type Row } from "@/mocks/db";
 import { ApiError, http } from "./http";
 
 export type Adapter = {
+  /** массовое изменение одним запросом (если сервер умеет) */
+  bulk?: (ids: string[], patch: Partial<Row>) => Promise<number>;
   list: () => Promise<Row[]>;
   create: (d: Partial<Row>) => Promise<Row>;
   update: (id: string, patch: Partial<Row>) => Promise<Row>;
@@ -717,7 +719,7 @@ export const REF_ADAPTERS: Record<string, Adapter> = {
  * сначала справочники (по ним строятся названия), затем сотрудники, затем остальное.
  * Коллекция, к которой нет доступа, остаётся пустой — mock-данные не показываются.
  */
-export async function preloadServerData(extra: Record<string, Adapter> = {}) {
+export async function preloadServerData(groups: Record<string, Adapter>[] = []) {
   const fill = async (names: string[], adapters: Record<string, Adapter>) =>
     Promise.all(
       names.map(async (c) => {
@@ -732,7 +734,7 @@ export async function preloadServerData(extra: Record<string, Adapter> = {}) {
   await loadEmployees().catch(() => (employees = []));
   await fill(Object.keys(EMP_KINDS), REF_ADAPTERS);
   await fill(["warehouses", "suppliers", "products", "clients"], REF_ADAPTERS);
-  await fill(Object.keys(extra), extra);
+  for (const g of groups) await fill(Object.keys(g), g);
   try {
     db.company = [await loadCompany()];
   } catch {

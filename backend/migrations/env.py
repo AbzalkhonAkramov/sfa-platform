@@ -11,9 +11,10 @@ from app.modules.identity import models as _identity  # noqa: F401
 from app.modules.inventory import models as _inventory  # noqa: F401
 from app.modules.org import models as _org  # noqa: F401
 from app.modules.ref import models as _ref  # noqa: F401
+from app.modules.sales import models as _sales  # noqa: F401
 from app.modules.system import models as _system  # noqa: F401
 
-SCHEMAS = ["identity", "system", "ref", "org", "inventory", "catalog", "crm"]
+SCHEMAS = ["identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales"]
 target_metadata = Base.metadata
 
 

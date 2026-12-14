@@ -11,6 +11,7 @@ from app.modules.inventory import docs as stock_docs
 from app.modules.inventory import router as inventory
 from app.modules.org import router as org
 from app.modules.ref import router as ref
+from app.modules.sales import router as sales
 
 
 def create_app() -> FastAPI:
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
         catalog.prices,
         crm.clients,
         stock_docs.router,
+        sales.router,
     )
     for r in routers:
         app.include_router(r, prefix="/api")

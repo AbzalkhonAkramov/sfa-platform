@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -94,6 +94,7 @@ async def receive(
     expires_at: date | None = None,
     source_lot_id: uuid.UUID | None = None,
     lot_doc_id: uuid.UUID | None = None,
+    lot_doc_type: str | None = None,
 ) -> StockLot:
     """Приход: новая партия. received_at задаёт место партии в очереди FIFO (при перемещении — дата исходной партии)."""
     if qty <= 0:
@@ -173,7 +174,9 @@ async def reverse(session: AsyncSession, *, doc_id: uuid.UUID, at: datetime, doc
     moves = (
         await session.scalars(
             select(StockMovement)
-            .where(StockMovement.doc_id == doc_id, StockMovement.reversal.is_(False))
+            .where(
+                StockMovement.doc_id == doc_id, StockMovement.reversal.is_(False), StockMovement.reversed_at.is_(None)
+            )
             .order_by(StockMovement.created_at.desc())
         )
     ).all()
@@ -196,6 +199,7 @@ async def reverse(session: AsyncSession, *, doc_id: uuid.UUID, at: datetime, doc
                 f"Товар «{name}» из этого документа уже израсходован — сначала отмените расходные документы",
             )
         lot.qty_left -= m.qty
+        m.reversed_at = at
         session.add(_move(lot, -m.qty, at, doc_type, doc_id, m.doc_line_id, reversal=True))
         await _balance(session, m.warehouse_id, m.product_id, -m.qty)
 
@@ -219,3 +223,29 @@ async def average_cost(session: AsyncSession, warehouse_id: uuid.UUID, product_i
         .limit(1)
     )
     return last or ZERO
+
+
+async def reserve(session: AsyncSession, warehouse_id: uuid.UUID, product_id: uuid.UUID, delta: Decimal) -> None:
+    """Резерв под заказы «На одобрении»/«Новый»: доступно = on_hand − reserved."""
+    if delta == 0:
+        return
+    if delta < 0:
+        await session.execute(
+            update(StockBalance)
+            .where(StockBalance.warehouse_id == warehouse_id, StockBalance.product_id == product_id)
+            .values(reserved=func.greatest(StockBalance.reserved + delta, 0))
+        )
+        return
+    stmt = insert(StockBalance).values(warehouse_id=warehouse_id, product_id=product_id, on_hand=ZERO, reserved=delta)
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[StockBalance.warehouse_id, StockBalance.product_id],
+        set_={"reserved": StockBalance.reserved + stmt.excluded.reserved},
+    )
+    await session.execute(stmt)
+
+
+async def available(session: AsyncSession, warehouse_id: uuid.UUID, product_id: uuid.UUID) -> Decimal:
+    b = await session.scalar(
+        select(StockBalance).where(StockBalance.warehouse_id == warehouse_id, StockBalance.product_id == product_id)
+    )
+    return (b.on_hand - b.reserved) if b else ZERO

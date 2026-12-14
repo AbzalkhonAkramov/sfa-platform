@@ -109,7 +109,9 @@ class StockLot(UUIDPk, Base):
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("catalog.product.id", ondelete="RESTRICT"))
     warehouse_id: Mapped[uuid.UUID] = mapped_column(ForeignKey(f"{SCHEMA}.warehouse.id", ondelete="RESTRICT"))
     source_lot_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.stock_lot.id", ondelete="RESTRICT"))
-    doc_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.stock_doc.id", ondelete="RESTRICT"))
+    # документ-источник партии: складской документ или заказ (возврат), поэтому без внешнего ключа
+    doc_type: Mapped[str | None] = mapped_column(String(32))
+    doc_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[date | None] = mapped_column(Date)
     unit_cost: Mapped[Decimal] = mapped_column(Numeric(18, 4))
@@ -137,6 +139,8 @@ class StockMovement(UUIDPk, Base):
     doc_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
     doc_line_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     reversal: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # исходное движение уже сторнировано (документ можно провести и отменить несколько раз — заказы)
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.clock_timestamp())
 
 

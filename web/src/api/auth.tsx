@@ -14,11 +14,11 @@ import {
   setSessionLostHandler,
 } from "./http";
 import { REMOTE } from "./remote";
-import { preloadServerData } from "./remoteRef";
+import { preloadServerData, type Adapter } from "./remoteRef";
 import { STOCK_ADAPTERS } from "./stockDocs";
 
-// после справочников: пользователи и склад (документы, остатки, партии)
-const PRELOAD = () => ({ users: REMOTE.users, ...STOCK_ADAPTERS });
+// после справочников: пользователи, склад, рейсы; затем заказы (их строки ссылаются на рейсы)
+const PRELOAD = (): Record<string, Adapter>[] => [{ users: REMOTE.users, ...STOCK_ADAPTERS, trips: REMOTE.trips }, { orders: REMOTE.orders }];
 
 export type Me = {
   id: string;

@@ -35,7 +35,7 @@ def _is_async(item) -> bool:
     return inspect.iscoroutinefunction(getattr(item, "function", None))
 
 
-SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm")
+SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -73,7 +73,7 @@ async def clean(database):
             .all()
         )
         await c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
-        seqs = ["catalog.product_code_seq", "crm.client_code_seq"] + [
+        seqs = ["catalog.product_code_seq", "crm.client_code_seq", "sales.order_seq", "sales.trip_seq"] + [
             f"inventory.stock_doc_{k}_seq"
             for k in ("purchase", "transfer", "adjustment", "writeoff", "supplier_return")
         ]

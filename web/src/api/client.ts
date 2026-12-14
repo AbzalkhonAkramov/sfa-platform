@@ -48,6 +48,7 @@ export const api = {
     patch: Partial<Row>,
   ): Promise<number> => {
     const r = remote(collection);
+    if (r?.bulk) return r.bulk(ids, patch);
     if (r) {
       for (const id of ids) await r.update(id, patch);
       return ids.length;

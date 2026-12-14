@@ -10,6 +10,9 @@ import { MapView } from '@/components/MapView';
 import { db, newId } from '@/mocks/db';
 import { dateTime, money } from '@/format';
 import { openPrint } from '@/lib/print';
+import { isServerMode } from '@/api/auth';
+import { errorText } from '@/api/http';
+import { printOrderIds, tripsApi } from '@/api/orders';
 
 const Back = ({ to }: { to: string }) => {
   const nav = useNavigate();
@@ -180,7 +183,20 @@ export function TripViewPage() {
     qc.invalidateQueries({ queryKey: ['trips'] });
     force((x) => x + 1);
   };
-  const free = db.orders.filter((o) => !o.tripId && ['Новый', 'Отгружен'].includes(o.status));
+  const server = isServerMode();
+  // на сервере в рейс попадают только отгруженные заказы
+  const free = db.orders.filter((o) => !o.tripId && (server ? ['Отгружен', 'Доставлен'] : ['Новый', 'Отгружен']).includes(o.status));
+  const serverSet = async (ids: string[], msg: string) => {
+    try {
+      await tripsApi.setOrders(t.id, ids);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      recalc();
+      toast(msg);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  const print = (kind: 'load-sheet' | 'expeditor-sheet', extra: Record<string, any> = {}) => printOrderIds(kind, orders.map((o) => o.id), extra);
   const points = orders
     .map((o) => {
       const c = db.clients.find((x) => x.id === o.clientId);
@@ -199,10 +215,10 @@ export function TripViewPage() {
           <Badge>{t.status}</Badge>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => openPrint('load-sheet', orders.map((o) => o.id), { title: `Загрузочный лист: рейс ${t.code}` })} disabled={!orders.length}>
+          <button className="btn" onClick={() => print('load-sheet', { title: `Загрузочный лист: рейс ${t.code}` })} disabled={!orders.length}>
             <Printer size={16} /> Загрузочный лист
           </button>
-          <button className="btn" onClick={() => openPrint('expeditor-sheet', orders.map((o) => o.id))} disabled={!orders.length}>
+          <button className="btn" onClick={() => print('expeditor-sheet')} disabled={!orders.length}>
             <Printer size={16} /> Лист экспедитора
           </button>
           {t.status === 'Загружается' && (
@@ -213,7 +229,17 @@ export function TripViewPage() {
           {TRIP_NEXT[t.status] && (
             <button
               className="btn primary"
-              onClick={() => {
+              onClick={async () => {
+                if (server) {
+                  try {
+                    await tripsApi.update(t.id, { status: TRIP_NEXT[t.status] });
+                    recalc();
+                    toast(`Рейс ${t.code}: ${TRIP_NEXT[t.status]}`);
+                  } catch (e) {
+                    toast(errorText(e));
+                  }
+                  return;
+                }
                 t.status = TRIP_NEXT[t.status];
                 recalc();
                 toast(`Рейс ${t.code}: ${t.status}`);
@@ -265,6 +291,7 @@ export function TripViewPage() {
                     className="btn sm ghost"
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (server) return serverSet(orders.filter((x) => x.id !== r.id).map((x) => x.id), 'Заказ убран из рейса');
                       const o = db.orders.find((x) => x.id === r.id)!;
                       Object.assign(o, { tripId: undefined, tripCode: undefined, tripSeq: undefined });
                       recalc();
@@ -280,6 +307,10 @@ export function TripViewPage() {
         />
       </div>
       {adding && <AddOrdersModal free={free} onClose={() => setAdding(false)} onAdd={(ids) => {
+        if (server) {
+          setAdding(false);
+          return void serverSet([...orders.map((o) => o.id), ...ids], `Добавлено заказов: ${ids.length}`);
+        }
         let seq = orders.length;
         db.orders.filter((o) => ids.includes(o.id)).forEach((o) => Object.assign(o, { tripId: t.id, tripCode: t.code, tripSeq: ++seq, expeditor: t.expeditor }));
         setAdding(false);
