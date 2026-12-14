@@ -123,6 +123,7 @@ const clientsDef: ListDef = {
   createLabel: 'Добавить клиента',
   activeToggle: true,
   importExcel: true,
+  importServer: 'clients',
   extraButtons: [
     { label: 'Неподтверждённые', href: '/clients/pending' },
     {

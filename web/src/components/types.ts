@@ -78,6 +78,8 @@ export type ListDef = {
   search?: boolean;
   pageSize?: number;
   importExcel?: boolean;
+  /** тип серверного импорта (/api/import/{kind}) для кнопки «Импорт» */
+  importServer?: string;
   activeToggle?: boolean; // Активные / Неактивные tabs by `active`
   note?: ReactNode;
   chart?: { x: string; y: string; label?: string };

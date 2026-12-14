@@ -8,10 +8,12 @@ from app.modules.catalog import router as catalog
 from app.modules.crm import router as crm
 from app.modules.finance import router as finance
 from app.modules.identity import router_access, router_auth, router_users
+from app.modules.imports import router as imports
 from app.modules.inventory import docs as stock_docs
 from app.modules.inventory import router as inventory
 from app.modules.org import router as org
 from app.modules.ref import router as ref
+from app.modules.reports import router as reports
 from app.modules.sales import router as sales
 
 
@@ -42,6 +44,8 @@ def create_app() -> FastAPI:
         sales.router,
         finance.cashboxes,
         finance.router,
+        reports.router,
+        imports.router,
     )
     for r in routers:
         app.include_router(r, prefix="/api")

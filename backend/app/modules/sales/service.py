@@ -77,6 +77,18 @@ async def resolve_head(session: AsyncSession, data: dict, current: SalesOrder | 
     if client is None or not client.is_active:
         raise bad_request("bad_client", "Клиент не найден или неактивен")
     agent = None
+    if not data.get("agent_id"):  # по умолчанию — агент, закреплённый за клиентом (первый слот)
+        from app.modules.crm.models import ClientAssignment
+
+        data = {
+            **data,
+            "agent_id": await session.scalar(
+                select(ClientAssignment.employee_id)
+                .where(ClientAssignment.client_id == client.id)
+                .order_by(ClientAssignment.slot)
+                .limit(1)
+            ),
+        }
     if data.get("agent_id"):
         agent = await session.get(Employee, data["agent_id"])
         if agent is None or agent.kind not in ("agent", "vanseller", "merchandiser") or not agent.is_active:

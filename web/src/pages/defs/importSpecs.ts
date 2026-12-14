@@ -66,11 +66,12 @@ function orderImport(kind: 'Продажа' | 'Возврат с полки'): I
   };
 }
 
-export const ordersImport = orderImport('Продажа');
-export const returnsImport = orderImport('Возврат с полки');
+export const ordersImport: ImportSpec = { ...orderImport('Продажа'), server: 'orders' };
+export const returnsImport: ImportSpec = { ...orderImport('Возврат с полки'), server: 'shelf_returns' };
 
 const STATUSES = ['Новый', 'Отгружен', 'Доставлен', 'Возврат', 'Отменён', 'Отклонён'];
 export const statusesImport: ImportSpec = {
+  server: 'order_statuses',
   headers: ['Номер заказа', 'Новый статус', 'Дата отгрузки', 'Экспедитор'],
   apply: (r, dry) => {
     const o = db.orders.find((x) => x.code === (r['Номер заказа'] ?? '').trim());
@@ -93,6 +94,7 @@ export const statusesImport: ImportSpec = {
 export const stockImport: ImportSpec = (() => {
   let byWh = new Map<string, { p: Row; qty: number; cost: number; exp: string }[]>();
   return {
+    server: 'stock',
     headers: ['Склад', 'Код товара', 'Количество', 'Себестоимость', 'Годен до'],
     begin: () => (byWh = new Map()),
     apply: (r, dry) => {

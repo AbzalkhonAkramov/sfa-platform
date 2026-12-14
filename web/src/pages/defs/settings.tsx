@@ -245,6 +245,7 @@ const productsDef: ListDef = {
   editable: true,
   activeToggle: true,
   importExcel: true,
+  importServer: "products",
   extraButtons: [
     {
       label: "Связанные товары",
@@ -802,6 +803,7 @@ function PricesPage() {
           title={`Цены (${pt})`}
           onClose={() => setImporting(false)}
           spec={{
+            server: "prices",
             headers: ["Код", "Цена"],
             apply: (row, dry) => {
               const p = db.products.find((x) => x.code === row["Код"]);

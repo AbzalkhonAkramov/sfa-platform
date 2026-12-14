@@ -66,6 +66,7 @@ const paymentsDef: ListDef = {
   createLabel: 'Принять оплату',
   rowLink: (r) => `/finance/payments/${r.id}`,
   importExcel: true,
+  importServer: 'payments',
 };
 
 const approvalDef: ListDef = {
@@ -522,6 +523,8 @@ const mockPages: Record<string, () => ReactNode> = {
       def={{
         title: 'Поставщики',
         collection: 'suppliers',
+        importExcel: true,
+        importServer: 'suppliers',
         columns: [
           { key: 'code', title: 'Код' },
           { key: 'name', title: 'Поставщик' },
@@ -639,6 +642,8 @@ const mockPages: Record<string, () => ReactNode> = {
         filters: [{ key: 'fund', label: 'Фонд' }, { key: 'article', label: 'Статья' }, { key: 'cashbox', label: 'Касса' }],
         create: expenseForm,
         createLabel: 'Добавить расход',
+        importExcel: true,
+        importServer: 'expenses',
         editable: true,
         bulk: [{ label: 'Удалить', remove: true }],
       }}
@@ -1015,6 +1020,8 @@ const serverPages: Record<string, () => ReactNode> = {
         title: 'Начальные балансы клиентов',
         sub: 'Сальдо на дату начала работы (перенос). Минус — долг клиента. Удаление сторнирует запись.',
         collection: 'clientOpenings',
+        importExcel: true,
+        importServer: 'client_openings',
         columns: [
           { key: 'code', title: 'Документ' },
           { key: 'client', title: 'Клиент' },
@@ -1044,6 +1051,8 @@ const serverPages: Record<string, () => ReactNode> = {
         title: 'Начальные балансы поставщиков',
         sub: 'Минус — наш долг поставщику. Удаление сторнирует запись.',
         collection: 'supplierOpenings',
+        importExcel: true,
+        importServer: 'supplier_openings',
         columns: [
           { key: 'code', title: 'Документ' },
           { key: 'supplier', title: 'Поставщик' },

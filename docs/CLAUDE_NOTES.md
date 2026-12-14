@@ -151,3 +151,10 @@
 - Web: `src/api/finance.ts` (FIN_ADAPTERS, paymentsApi, загрузчики отчётов); `financePages` в серверном режиме подменяет отчётные страницы (serverPages).
   «Приход в кассу» из заявок — через bulk адаптера заказов (`__cashIn`).
 - Не сделано: закрытие периодов, Telegram (акт/подтверждение клиентом), импорт оплат из Excel, у роли agent по умолчанию нет finance.payments (нужно для моб. приложения).
+
+## Этап 6 — отчёты и импорт (2026-12-15)
+- `app/modules/reports/router.py` (prefix /reports): `GET /sales` — сводная до 3 измерений (agent, client, product, category, brand, territory, direction, warehouse, expeditor, status, kind, price_type, day/week/month по Asia/Tashkent…); basis shipped|ordered; по умолчанию статусы shipped+delivered, виды sale+shelf_return; возврат с полки — минус, обмен — 0; cost/margin только с правом warehouse.cost. `GET /order-lines` (reports.export), `GET /daily`, шаблоны конструктора `/templates` (system.report_template, upsert по имени на пользователя).
+- `app/modules/imports/router.py` (prefix /import): `GET /kinds`; `POST /{kind}?dry_run=` multipart (xlsx через openpyxl или csv ;/, utf-8-sig→cp1251, ≤10 МБ, ≤10000 строк). Строки → тела API-запросов (проверка pydantic-схемами API уже в пробном прогоне); импорт выполняется через `httpx.ASGITransport(app)` с тем же Authorization → права, аудит, проводки как при ручном вводе. Пустые ячейки не передаются (обновление по коду не стирает поля). Остатки → черновик корректировки на склад. Заказы группируются по дате+клиенту+агенту+типу цены+складу.
+- Заказ без agent_id берёт агента из закрепления клиента (слот 1) — sales/service.
+- Web: `api/reports.ts` (loadSales, loadOrderLines, templatesApi), серверные версии отчётов в `pages/defs/reports.tsx` (serverPages переопределяют mockPages в серверном режиме), `components/ServerImport.tsx`; `ImportSpec.server` и `ListDef.importServer` включают серверный импорт.
+- На моках остаются: визиты, ван-селлеры, долги по экспедиторам, дашборды (будут после полевого модуля).

@@ -10,6 +10,8 @@ import { FormModal } from '@/components/Form';
 import { Dropdown, Kpi, Modal, MultiSelect, PageHeader, SplitButton, Tabs, useToast } from '@/components/ui';
 import { useList, useMutate } from '@/api/client';
 import { date, dateTime, downloadCsv, money } from '@/format';
+import { ServerImportModal } from '@/components/ServerImport';
+import { isServerMode } from '@/api/auth';
 
 function plain(v: any, kind?: string) {
   if (kind === 'date') return date(v);
@@ -26,6 +28,8 @@ export type ImportSpec = {
   /** вызывается после записи всех корректных строк (например, собрать строки в документы) */
   finish?: () => string | void;
   begin?: () => void;
+  /** серверный импорт: тип набора (/api/import/{server}); в серверном режиме заменяет разбор в браузере */
+  server?: string;
 };
 
 /** Импорт из CSV: шаблон → загрузка → предпросмотр и ошибки по строкам → импорт корректных строк. */
@@ -34,6 +38,7 @@ export function ImportModal({ title, onClose, spec, onDone }: { title: string; o
   const [file, setFile] = useState<string>('');
   const [parsed, setParsed] = useState<{ headers: string[]; rows: Record<string, string>[] } | null>(null);
   const [err, setErr] = useState('');
+  if (spec?.server && isServerMode()) return <ServerImportModal kind={spec.server} title={title} onClose={onClose} onDone={onDone} />;
   const headers = spec?.headers ?? [];
   const check = parsed ? parsed.rows.map((r, i) => ({ i, r, error: spec?.apply ? spec.apply(r, true) : 'Импорт для этого раздела выполняется на сервере' })) : [];
   const ok = check.filter((c) => !c.error);
@@ -385,7 +390,7 @@ export function ListPage({ def }: { def: ListDef }) {
         <ImportModal
           title={def.title}
           onClose={() => setImporting(false)}
-          spec={def.importSpec ?? (createDef ? importSpecFromFields(createDef.fields ?? createDef.tabs!.flatMap((t) => t.fields), (v) => m.create.mutate({ active: true, ...v, createdAt: new Date().toISOString() })) : { headers: def.columns.map((c) => c.title) })}
+          spec={def.importServer && isServerMode() ? { headers: [], server: def.importServer } : def.importSpec ?? (createDef ? importSpecFromFields(createDef.fields ?? createDef.tabs!.flatMap((t) => t.fields), (v) => m.create.mutate({ active: true, ...v, createdAt: new Date().toISOString() })) : { headers: def.columns.map((c) => c.title) })}
         />
       )}
       {detailRow && def.detail?.(detailRow, () => setDetailRow(null))}
