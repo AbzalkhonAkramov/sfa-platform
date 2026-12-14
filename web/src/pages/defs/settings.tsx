@@ -13,6 +13,8 @@ import { Badge, Kpi, Modal, MultiSelect, PageHeader, Tabs, useToast } from '@/co
 import { openModal } from '@/components/ModalHost';
 import { isServerMode } from '@/api/auth';
 import { resetUserPassword } from '@/api/remote';
+import { saveCompany } from '@/api/remoteRef';
+import { errorText } from '@/api/http';
 import { FieldGrid, FormModal } from '@/components/Form';
 import { DataTable } from '@/components/DataTable';
 import { downloadCsv, money } from '@/format';
@@ -295,10 +297,16 @@ function CompanyPage() {
             <button
               className="btn primary"
               disabled={!String(v.name ?? '').trim()}
-              onClick={() => {
-                Object.assign(db.company[0], v);
-                setEdit(false);
-                toast('Сохранено');
+              onClick={async () => {
+                try {
+                  const saved = isServerMode() ? await saveCompany({ id: "co", ...v }) : v;
+                  Object.assign(db.company[0], saved);
+                  setV({ ...db.company[0] });
+                  setEdit(false);
+                  toast('Сохранено');
+                } catch (e) {
+                  toast(errorText(e));
+                }
               }}
             >
               Сохранить

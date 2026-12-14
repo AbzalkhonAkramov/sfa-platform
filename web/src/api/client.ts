@@ -10,7 +10,13 @@ const remote = (collection: string) => (isServerMode() ? REMOTE[collection] : un
 const delay = <T,>(v: T, ms = 120) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
 
 export const api = {
-  list: (collection: string): Promise<Row[]> => remote(collection)?.list() ?? delay(db[collection] ?? []),
+  list: async (collection: string): Promise<Row[]> => {
+    const r = remote(collection);
+    if (!r) return delay(db[collection] ?? []);
+    const rows = await r.list();
+    db[collection] = rows; // кэш для синхронных списков выбора (options)
+    return structuredClone(rows);
+  },
   get: async (collection: string, id: string): Promise<Row | null> => {
     const r = remote(collection);
     if (r) return (await r.list()).find((x) => x.id === id) ?? null;

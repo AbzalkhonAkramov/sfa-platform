@@ -31,9 +31,12 @@ async function parse(res: Response): Promise<any> {
   return body;
 }
 
+const doRefresh = () => fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' }).then(parse);
+
 export async function refreshSession(): Promise<boolean> {
-  refreshing ??= fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' })
-    .then(parse)
+  refreshing ??= doRefresh()
+    // другая вкладка только что обновила сессию: cookie уже новая — повторяем один раз
+    .catch((e) => (e instanceof ApiError && e.code === 'refresh_race' ? new Promise((r) => setTimeout(r, 300)).then(doRefresh) : Promise.reject(e)))
     .then((b) => {
       setAccessToken(b.access_token);
       return true;

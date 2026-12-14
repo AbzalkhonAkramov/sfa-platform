@@ -86,6 +86,9 @@ async def authenticate(session: AsyncSession, login: str, password: str) -> User
     return user
 
 
+ROTATION_GRACE = timedelta(seconds=30)
+
+
 async def rotate_refresh(
     session: AsyncSession, raw: str, *, user_agent: str | None, ip: str | None
 ) -> tuple[User, str, int, str]:
@@ -94,6 +97,9 @@ async def rotate_refresh(
     )
     if token is None:
         raise unauthorized("Сессия истекла, войдите снова")
+    if token.rotated_at is not None and now() - token.rotated_at < ROTATION_GRACE:
+        # две вкладки/запроса обновили сессию одновременно: второй просто повторит запрос с новой cookie
+        raise AppError(401, "refresh_race", "Сессия уже обновлена, повторите запрос")
     if token.revoked_at is not None:
         # повторное использование отозванного токена — вероятная кража: завершаем все сессии
         await revoke_all(session, token.user_id)
@@ -104,7 +110,7 @@ async def rotate_refresh(
     user = await session.get(User, token.user_id)
     if user is None or not user.is_active:
         raise unauthorized("Сессия завершена, войдите снова")
-    token.revoked_at = now()
+    token.revoked_at = token.rotated_at = now()
     access, ttl, new_raw = await issue_tokens(session, user, user_agent=user_agent, ip=ip)
     return user, access, ttl, new_raw
 

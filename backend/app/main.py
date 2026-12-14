@@ -4,7 +4,12 @@ from sqlalchemy import text
 
 from app.core.config import get_settings
 from app.core.db import engine
+from app.modules.catalog import router as catalog
+from app.modules.crm import router as crm
 from app.modules.identity import router_access, router_auth, router_users
+from app.modules.inventory import router as inventory
+from app.modules.org import router as org
+from app.modules.ref import router as ref
 
 
 def create_app() -> FastAPI:
@@ -18,7 +23,20 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware, allow_origins=s.cors_origins, allow_credentials=True, allow_methods=["*"], allow_headers=["*"]
     )
-    for r in (router_auth.router, router_users.router, router_access.router):
+    routers = (
+        router_auth.router,
+        router_users.router,
+        router_access.router,
+        ref.router,
+        org.company,
+        org.employees,
+        inventory.warehouses,
+        inventory.suppliers,
+        catalog.products,
+        catalog.prices,
+        crm.clients,
+    )
+    for r in routers:
         app.include_router(r, prefix="/api")
 
     @app.get("/api/health", tags=["system"])

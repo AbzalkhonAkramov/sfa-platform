@@ -1,3 +1,6 @@
+from sqlalchemy import text
+
+from app.core.db import engine
 from tests.conftest import ADMIN_PASSWORD, login
 
 
@@ -38,8 +41,14 @@ async def test_refresh_rotation_and_reuse_detection(client):
     assert r.status_code == 200
     second = r.json()["refresh_token"]
     assert second and second != first
-    # повторное использование старого токена завершает все сессии
-    assert (await client.post("/api/auth/refresh", json={"refresh_token": first})).status_code == 401
+    # сразу после обновления (две вкладки одновременно) — мягкий отказ, сессии живы
+    r = await client.post("/api/auth/refresh", json={"refresh_token": first})
+    assert r.status_code == 401 and r.json()["detail"]["code"] == "refresh_race"
+    # позже повторное использование старого токена — вероятная кража: завершаются все сессии
+    async with engine.begin() as c:
+        await c.execute(text("UPDATE identity.refresh_token SET rotated_at = rotated_at - interval '1 minute'"))
+    r = await client.post("/api/auth/refresh", json={"refresh_token": first})
+    assert r.status_code == 401 and r.json()["detail"]["code"] == "unauthorized"
     assert (await client.post("/api/auth/refresh", json={"refresh_token": second})).status_code == 401
 
 

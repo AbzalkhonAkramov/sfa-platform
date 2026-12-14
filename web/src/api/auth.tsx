@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { http, refreshSession, setAccessToken, setSessionLostHandler } from './http';
+import { REMOTE } from './remote';
+import { preloadServerData } from './remoteRef';
 
 export type Me = {
   id: string;
@@ -45,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const reloadMe = useCallback(async () => {
     try {
       const m = await http<Me>('/auth/me');
+      if (!m.must_change_password) await preloadServerData({ users: REMOTE.users });
       setMe(m);
       return m;
     } catch {
@@ -72,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const t = await http<{ access_token: string }>('/auth/login', { method: 'POST', json: { login, password } });
         setAccessToken(t.access_token);
         const m = await http<Me>('/auth/me');
+        if (!m.must_change_password) await preloadServerData({ users: REMOTE.users });
         setMe(m);
         return m;
       },

@@ -1,6 +1,7 @@
 // Коллекции, которые уже живут на сервере. Остальные пока берутся из mock-данных.
 import type { Row } from '@/mocks/db';
 import { ApiError, http } from './http';
+import { REF_ADAPTERS, type Adapter } from './remoteRef';
 
 export const ROLE_CODES: Record<string, string> = {
   Администратор: 'admin',
@@ -15,13 +16,6 @@ export const ROLE_CODES: Record<string, string> = {
   Партнёр: 'partner',
 };
 export const ROLE_NAMES = Object.fromEntries(Object.entries(ROLE_CODES).map(([n, c]) => [c, n]));
-
-type Adapter = {
-  list: () => Promise<Row[]>;
-  create: (d: Partial<Row>) => Promise<Row>;
-  update: (id: string, patch: Partial<Row>) => Promise<Row>;
-  remove?: (ids: string[]) => Promise<number>;
-};
 
 const userIn = (u: any): Row => ({
   id: u.id,
@@ -50,6 +44,7 @@ const userOut = (d: Partial<Row>) => {
 };
 
 export const REMOTE: Record<string, Adapter> = {
+  ...REF_ADAPTERS,
   users: {
     list: async () => (await http<{ items: any[] }>('/users?limit=500')).items.map(userIn),
     create: async (d) => {

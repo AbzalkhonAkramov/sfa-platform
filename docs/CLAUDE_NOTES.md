@@ -99,3 +99,14 @@
 - Веб: `api/http.ts` (токен в памяти, авто-refresh), `api/auth.tsx` (режим server/demo по /api/health; в prod только server), `api/remote.ts` — коллекции на сервере (пока `users`). Страницы /login, /change-password, guard `RequireAuth`, «Контроль доступа» — `AccessServerPage`.
 - Локальный dev-админ: `backend/var/dev-admin.txt` (gitignored). Первого админа на сервере создаёт пользователь: `python -m app.cli create-admin`.
 - Дальше: этап 2 — справочники (товары, цены, склады, направления, сотрудники, клиенты) в REMOTE.
+
+## Сервер: этап 2 — справочники (ветка backend-foundation)
+- Схемы: `ref` (плоские справочники, по таблице на вид; доп. поля в `extra` JSONB, проверяются pydantic-моделями в `app/modules/ref/kinds.py`; деревья — territory, product_category), `org` (company, employee, employee_price_type), `inventory` (warehouse, supplier), `catalog` (product, product_barcode, price_list, price), `crm` (client, client_assignment — 3 слота агента с днями 1..7 и периодичностью, client_tag).
+- API: `/api/ref/{kind}`, `/api/company` (GET/PUT), `/api/employees` (с `login` создаётся учётка, временный пароль один раз в `temp_password`; удаления нет), `/api/warehouses`, `/api/suppliers`, `/api/products` (?barcode=), `/api/price-lists`, `/api/prices/current?price_type_id&at`, `/api/clients` (?employee_id, ?weekday; удаления нет).
+- Типовые роутеры — `app/core/crud.py` (поиск q, фильтры, страницы {items,total}, права, аудит, понятные 409).
+- Цена на дату = последний price_list этого типа с effective_from ≤ даты. Цены не редактируются — каждый раз новый прайс-лист.
+- Коды по умолчанию: товары `catalog.product_code_seq` (00001), клиенты `crm.client_code_seq` (C-00001).
+- Баланс клиента в API пока 0 — посчитает модуль финансов (этап 5).
+- Refresh: заменённый токен в течение 30 с даёт 401 `refresh_race` (две вкладки), веб повторяет обновление; позже — повторное использование = кража, отзыв всех сессий.
+- Веб: `web/src/api/remoteRef.ts` — адаптеры (названия ↔ id). В серверном режиме `preloadServerData()` после входа заменяет mock-коллекции серверными (недоступные — пустые). Остальные разделы (заказы, склад, касса, отчёты) пока на mock до этапов 3–6.
+- Не сделано: страница истории прайс-листов на вебе ещё на mock (`db.priceHistory`); поля веба без колонок на сервере (phone2/3, auditor1/2, soldCategories, фото, упаковка, sapCode/gtin, настройки приложения агента) пока не сохраняются в серверном режиме.

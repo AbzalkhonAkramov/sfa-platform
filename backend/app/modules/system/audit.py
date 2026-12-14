@@ -1,6 +1,7 @@
 import uuid
 from typing import Any
 
+from pydantic_core import to_jsonable_python
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.system.models import AuditLog
@@ -11,11 +12,8 @@ SECRET_FIELDS = {"password", "password_hash", "token_hash"}
 def _clean(d: dict[str, Any] | None) -> dict[str, Any] | None:
     if d is None:
         return None
-    return {
-        k: (str(v) if isinstance(v, uuid.UUID) or hasattr(v, "isoformat") else v)
-        for k, v in d.items()
-        if k not in SECRET_FIELDS
-    }
+    # UUID, даты, Decimal, вложенные списки -> JSON
+    return to_jsonable_python({k: v for k, v in d.items() if k not in SECRET_FIELDS}, fallback=str)
 
 
 def audit(

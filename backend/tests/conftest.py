@@ -35,15 +35,15 @@ def _is_async(item) -> bool:
     return inspect.iscoroutinefunction(getattr(item, "function", None))
 
 
+SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm")
+
+
 @pytest.fixture(scope="session", autouse=True)
 async def database():
     async with engine.begin() as c:
-        for stmt in (
-            "DROP SCHEMA IF EXISTS identity CASCADE",
-            "DROP SCHEMA IF EXISTS system CASCADE",
-            "DROP TABLE IF EXISTS alembic_version",
-        ):
-            await c.execute(text(stmt))
+        for schema in SCHEMAS:
+            await c.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        await c.execute(text("DROP TABLE IF EXISTS alembic_version"))
     await engine.dispose()
     cfg = Config("alembic.ini")
     import asyncio
@@ -58,9 +58,23 @@ async def database():
 @pytest.fixture(autouse=True)
 async def clean(database):
     async with engine.begin() as c:
-        await c.execute(
-            text('TRUNCATE identity."user", identity.refresh_token, identity.user_permission, system.audit_log CASCADE')
+        # все таблицы, кроме системного каталога ролей и прав
+        tables = (
+            (
+                await c.execute(
+                    text(
+                        "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables WHERE schemaname = ANY(:s) "
+                        "AND NOT (schemaname = 'identity' AND tablename IN ('role', 'permission', 'role_permission'))"
+                    ),
+                    {"s": list(SCHEMAS)},
+                )
+            )
+            .scalars()
+            .all()
         )
+        await c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
+        for seq in ("catalog.product_code_seq", "crm.client_code_seq"):
+            await c.execute(text(f"ALTER SEQUENCE {seq} RESTART"))
         await c.execute(text("DELETE FROM identity.role_permission"))
     async with SessionLocal() as s:
         # вернуть права ролей по умолчанию
