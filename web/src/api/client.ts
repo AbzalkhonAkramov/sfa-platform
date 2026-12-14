@@ -1,13 +1,15 @@
 // Фасад API: коллекции из REMOTE идут на сервер (когда он запущен),
 // остальные пока работают на mock-данных с той же сигнатурой.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { db, newId, type Row } from '@/mocks/db';
-import { isServerMode } from './auth';
-import { REMOTE } from './remote';
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { db, newId, type Row } from "@/mocks/db";
+import { isServerMode } from "./auth";
+import { REMOTE } from "./remote";
 
-const remote = (collection: string) => (isServerMode() ? REMOTE[collection] : undefined);
+const remote = (collection: string) =>
+  isServerMode() ? REMOTE[collection] : undefined;
 
-const delay = <T,>(v: T, ms = 120) => new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
+const delay = <T>(v: T, ms = 120) =>
+  new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
 
 export const api = {
   list: async (collection: string): Promise<Row[]> => {
@@ -29,20 +31,30 @@ export const api = {
     (db[collection] ??= []).unshift(row);
     return delay(row);
   },
-  update: (collection: string, id: string, patch: Partial<Row>): Promise<Row | null> => {
+  update: (
+    collection: string,
+    id: string,
+    patch: Partial<Row>,
+  ): Promise<Row | null> => {
     const r = remote(collection);
     if (r) return r.update(id, patch);
     const row = (db[collection] ?? []).find((r) => r.id === id);
     if (row) Object.assign(row, patch);
     return delay(row ?? null);
   },
-  bulkUpdate: async (collection: string, ids: string[], patch: Partial<Row>): Promise<number> => {
+  bulkUpdate: async (
+    collection: string,
+    ids: string[],
+    patch: Partial<Row>,
+  ): Promise<number> => {
     const r = remote(collection);
     if (r) {
       for (const id of ids) await r.update(id, patch);
       return ids.length;
     }
-    (db[collection] ?? []).forEach((r) => ids.includes(r.id) && Object.assign(r, patch));
+    (db[collection] ?? []).forEach(
+      (r) => ids.includes(r.id) && Object.assign(r, patch),
+    );
     return delay(ids.length);
   },
   remove: (collection: string, ids: string[]): Promise<number> => {
@@ -54,20 +66,42 @@ export const api = {
 };
 
 export function useList(collection: string) {
-  return useQuery({ queryKey: [collection], queryFn: () => api.list(collection) });
+  return useQuery({
+    queryKey: [collection],
+    queryFn: () => api.list(collection),
+  });
 }
 export function useItem(collection: string, id?: string) {
-  return useQuery({ queryKey: [collection, id], queryFn: () => api.get(collection, id!), enabled: !!id });
+  return useQuery({
+    queryKey: [collection, id],
+    queryFn: () => api.get(collection, id!),
+    enabled: !!id,
+  });
 }
 export function useMutate(collection: string) {
   const qc = useQueryClient();
   const done = () => qc.invalidateQueries({ queryKey: [collection] });
   return {
-    create: useMutation({ mutationFn: (d: Partial<Row>) => api.create(collection, d), onSuccess: done }),
-    update: useMutation({ mutationFn: (a: { id: string; patch: Partial<Row> }) => api.update(collection, a.id, a.patch), onSuccess: done }),
-    bulk: useMutation({ mutationFn: (a: { ids: string[]; patch: Partial<Row> }) => api.bulkUpdate(collection, a.ids, a.patch), onSuccess: done }),
-    remove: useMutation({ mutationFn: (ids: string[]) => api.remove(collection, ids), onSuccess: done }),
+    create: useMutation({
+      mutationFn: (d: Partial<Row>) => api.create(collection, d),
+      onSuccess: done,
+    }),
+    update: useMutation({
+      mutationFn: (a: { id: string; patch: Partial<Row> }) =>
+        api.update(collection, a.id, a.patch),
+      onSuccess: done,
+    }),
+    bulk: useMutation({
+      mutationFn: (a: { ids: string[]; patch: Partial<Row> }) =>
+        api.bulkUpdate(collection, a.ids, a.patch),
+      onSuccess: done,
+    }),
+    remove: useMutation({
+      mutationFn: (ids: string[]) => api.remove(collection, ids),
+      onSuccess: done,
+    }),
   };
 }
 /** Synchronous read for option lists (dictionaries are small and already loaded). */
-export const options = (collection: string, field = 'name') => (db[collection] ?? []).map((r) => String(r[field]));
+export const options = (collection: string, field = "name") =>
+  (db[collection] ?? []).map((r) => String(r[field]));

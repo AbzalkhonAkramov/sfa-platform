@@ -73,7 +73,11 @@ async def clean(database):
             .all()
         )
         await c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
-        for seq in ("catalog.product_code_seq", "crm.client_code_seq"):
+        seqs = ["catalog.product_code_seq", "crm.client_code_seq"] + [
+            f"inventory.stock_doc_{k}_seq"
+            for k in ("purchase", "transfer", "adjustment", "writeoff", "supplier_return")
+        ]
+        for seq in seqs:
             await c.execute(text(f"ALTER SEQUENCE {seq} RESTART"))
         await c.execute(text("DELETE FROM identity.role_permission"))
     async with SessionLocal() as s:

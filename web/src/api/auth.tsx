@@ -1,7 +1,24 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { http, refreshSession, setAccessToken, setSessionLostHandler } from './http';
-import { REMOTE } from './remote';
-import { preloadServerData } from './remoteRef';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import {
+  http,
+  refreshSession,
+  setAccessToken,
+  setSessionLostHandler,
+} from "./http";
+import { REMOTE } from "./remote";
+import { preloadServerData } from "./remoteRef";
+import { STOCK_ADAPTERS } from "./stockDocs";
+
+// после справочников: пользователи и склад (документы, остатки, партии)
+const PRELOAD = () => ({ users: REMOTE.users, ...STOCK_ADAPTERS });
 
 export type Me = {
   id: string;
@@ -14,7 +31,7 @@ export type Me = {
 };
 
 /** demo — сервер не найден, работаем на вымышленных данных (только в режиме разработки). */
-export type Mode = 'loading' | 'demo' | 'server';
+export type Mode = "loading" | "demo" | "server";
 
 type Auth = {
   mode: Mode;
@@ -26,14 +43,14 @@ type Auth = {
 };
 
 const Ctx = createContext<Auth | null>(null);
-let currentMode: Mode = 'loading';
-export const isServerMode = () => currentMode === 'server';
+let currentMode: Mode = "loading";
+export const isServerMode = () => currentMode === "server";
 
 async function detectServer(): Promise<boolean> {
   if (import.meta.env.PROD) return true;
-  if (import.meta.env.VITE_DEMO === '1') return false;
+  if (import.meta.env.VITE_DEMO === "1") return false;
   try {
-    const r = await fetch('/api/health', { signal: AbortSignal.timeout(2500) });
+    const r = await fetch("/api/health", { signal: AbortSignal.timeout(2500) });
     return r.ok;
   } catch {
     return false;
@@ -41,13 +58,13 @@ async function detectServer(): Promise<boolean> {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [mode, setMode] = useState<Mode>('loading');
+  const [mode, setMode] = useState<Mode>("loading");
   const [me, setMe] = useState<Me | null>(null);
 
   const reloadMe = useCallback(async () => {
     try {
-      const m = await http<Me>('/auth/me');
-      if (!m.must_change_password) await preloadServerData({ users: REMOTE.users });
+      const m = await http<Me>("/auth/me");
+      if (!m.must_change_password) await preloadServerData(PRELOAD());
       setMe(m);
       return m;
     } catch {
@@ -60,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSessionLostHandler(() => setMe(null));
     (async () => {
       const server = await detectServer();
-      currentMode = server ? 'server' : 'demo';
+      currentMode = server ? "server" : "demo";
       if (server && (await refreshSession())) await reloadMe();
       setMode(currentMode);
     })();
@@ -72,22 +89,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       me,
       reloadMe,
       login: async (login, password) => {
-        const t = await http<{ access_token: string }>('/auth/login', { method: 'POST', json: { login, password } });
+        const t = await http<{ access_token: string }>("/auth/login", {
+          method: "POST",
+          json: { login, password },
+        });
         setAccessToken(t.access_token);
-        const m = await http<Me>('/auth/me');
-        if (!m.must_change_password) await preloadServerData({ users: REMOTE.users });
+        const m = await http<Me>("/auth/me");
+        if (!m.must_change_password) await preloadServerData(PRELOAD());
         setMe(m);
         return m;
       },
       logout: async () => {
         try {
-          await http('/auth/logout', { method: 'POST' });
+          await http("/auth/logout", { method: "POST" });
         } finally {
           setAccessToken(null);
           setMe(null);
         }
       },
-      can: (perm) => mode === 'demo' || !!me?.permissions.includes(perm),
+      can: (perm) => mode === "demo" || !!me?.permissions.includes(perm),
     }),
     [mode, me, reloadMe],
   );
@@ -96,6 +116,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth(): Auth {
   const v = useContext(Ctx);
-  if (!v) throw new Error('useAuth вне AuthProvider');
+  if (!v) throw new Error("useAuth вне AuthProvider");
   return v;
 }
