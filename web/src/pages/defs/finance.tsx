@@ -9,6 +9,11 @@ import { options } from '@/api/client';
 import { date, money } from '@/format';
 import { CashTransferModal } from './details';
 import { openModal } from '@/components/ModalHost';
+import { useQuery } from '@tanstack/react-query';
+import { isServerMode } from '@/api/auth';
+import { errorText } from '@/api/http';
+import { loadBalances, loadBusinessBalance, loadCashFlow, loadOrderDebts, loadPnl, loadStatement, loadTurnover } from '@/api/finance';
+import { ServerReport } from './warehouse';
 
 const payCols: Column[] = [
   { key: 'code', title: 'Оплата' },
@@ -80,7 +85,11 @@ const approvalDef: ListDef = {
     { label: 'Сотрудников', value: new Set(rows.map((r) => r.collector)).size },
   ],
   bulk: [
-    { label: 'Подтвердить (в основную кассу)', patch: { status: 'Подтверждена', cashbox: 'Основная касса' }, confirm: 'Подтвердить получение денег? Долг клиентов уменьшится.' },
+    {
+      label: 'Подтвердить (приход в кассу)',
+      form: [{ key: 'cashbox', label: 'Касса', type: 'select', options: () => options('cashboxes'), required: true, get default() { return db.cashboxes.find((c) => c.active !== false)?.name; } }],
+      patchFrom: (v) => ({ status: 'Подтверждена', cashbox: v.cashbox }),
+    },
     { label: 'Отклонить', patch: { status: 'Отклонена' }, confirm: 'Отклонить выбранные оплаты?' },
   ],
 };
@@ -89,15 +98,27 @@ const approvalDef: ListDef = {
 function ReconciliationPage({ supplier }: { supplier?: boolean }) {
   const list = supplier ? options('suppliers') : options('clients');
   const [who, setWho] = useState<string[]>([list[0]]);
-  const [from, setFrom] = useState('2026-11-01');
-  const [to, setTo] = useState('2026-12-13');
+  const [from, setFrom] = useState(() => new Date().toLocaleDateString('sv-SE').slice(0, 8) + '01');
+  const [to, setTo] = useState(() => new Date().toLocaleDateString('sv-SE'));
   const name = who[0];
   const [tg, setTg] = useState(false);
   const toast = useToast();
   const tgClient = supplier ? undefined : db.clients.find((x) => x.name === name);
+  const server = isServerMode();
+  const partyId = (supplier ? db.suppliers : db.clients).find((x) => x.name === name)?.id;
+  const sq = useQuery({
+    queryKey: ['statement', supplier, partyId, from, to],
+    queryFn: () => loadStatement(supplier ? 'supplier' : 'client', partyId!, from, to),
+    enabled: server && !!partyId,
+  });
   let rows: Row[];
   let opening: number;
-  if (supplier) {
+  let closing: number | undefined;
+  if (server) {
+    rows = sq.data?.rows ?? [];
+    opening = sq.data?.opening ?? 0;
+    closing = sq.data?.closing ?? 0;
+  } else if (supplier) {
     const s = db.suppliers.find((x) => x.name === name);
     opening = s ? s.balance : 0;
     rows = [
@@ -112,14 +133,17 @@ function ReconciliationPage({ supplier }: { supplier?: boolean }) {
       ...db.payments.filter((p) => p.client === name && p.status === 'Подтверждена').map((p) => ({ id: p.id, date: p.date, doc: `Оплата ${p.code} (${p.method})`, debit: 0, credit: p.amount })),
     ];
   }
-  rows = rows.filter((r) => r.date.slice(0, 10) >= from && r.date.slice(0, 10) <= to).sort((a, b) => a.date.localeCompare(b.date));
+  if (!server) rows = rows.filter((r) => r.date.slice(0, 10) >= from && r.date.slice(0, 10) <= to).sort((a, b) => a.date.localeCompare(b.date));
   const dt = rows.reduce((s, r) => s + r.debit, 0);
   const ct = rows.reduce((s, r) => s + r.credit, 0);
-  const tgText = `Акт сверки за ${date(from)} — ${date(to)}\n${name}\nОтгружено: ${money(dt)} сум\nОплачено: ${money(ct)} сум\nСальдо на ${date(to)}: ${money(opening)} сум${opening < 0 ? ' (ваш долг)' : ''}\nПодтвердите, пожалуйста, акт кнопкой ниже.`;
+  // серверный режим: opening — сальдо на начало периода; mock — текущее сальдо (как было)
+  const start = server ? opening : opening + ct - dt;
+  const end = server ? closing! : opening;
+  const tgText = `Акт сверки за ${date(from)} — ${date(to)}\n${name}\nОтгружено: ${money(dt)} сум\nОплачено: ${money(ct)} сум\nСальдо на ${date(to)}: ${money(end)} сум${end < 0 ? ' (ваш долг)' : ''}\nПодтвердите, пожалуйста, акт кнопкой ниже.`;
   return (
     <div className="page">
       <PageHeader title={supplier ? 'Акт сверки с поставщиком' : 'Акт сверки с клиентом'}>
-        <button className="btn" disabled={!name} onClick={() => openPrint('reconciliation', [], { title: supplier ? 'Акт сверки с поставщиком' : 'Акт сверки с клиентом', who: name, from, to, rows, dt, ct, end: opening, supplier })}>
+        <button className="btn" disabled={!name} onClick={() => openPrint('reconciliation', [], { title: supplier ? 'Акт сверки с поставщиком' : 'Акт сверки с клиентом', who: name, from, to, rows, dt, ct, end, supplier })}>
           Печать
         </button>
         {!supplier && (
@@ -145,10 +169,10 @@ function ReconciliationPage({ supplier }: { supplier?: boolean }) {
         </div>
       </div>
       <div className="grid-kpi">
-        <Kpi label={`Сальдо на ${date(from)}`} value={money(opening + ct - dt)} />
+        <Kpi label={`Сальдо на ${date(from)}`} value={money(start)} />
         <Kpi label={supplier ? 'Оплачено нами' : 'Отгружено'} value={money(dt)} />
         <Kpi label={supplier ? 'Поступило товара' : 'Оплачено'} value={money(ct)} />
-        <Kpi label={`Сальдо на ${date(to)}`} value={<span className={opening < 0 ? 'danger' : ''}>{money(opening)}</span>} sub="минус — долг" />
+        <Kpi label={`Сальдо на ${date(to)}`} value={<span className={end < 0 ? 'danger' : ''}>{money(end)}</span>} sub={sq.error ? errorText(sq.error) : 'минус — долг'} />
       </div>
       <div className="card">
         {tg && (
@@ -301,7 +325,7 @@ const expenseForm = {
   ],
 };
 
-export const financePages: Record<string, () => ReactNode> = {
+const mockPages: Record<string, () => ReactNode> = {
   '/finance/payments': () => <ListPage def={paymentsDef} />,
   '/finance/approval': () => <ListPage def={approvalDef} />,
   '/finance/reconciliation': () => <ReconciliationPage />,
@@ -742,3 +766,307 @@ export const financePages: Record<string, () => ReactNode> = {
   '/finance/business-balance': () => <BusinessBalancePage />,
   '/finance/pnl': () => <PnlPage />,
 };
+
+// ---------- серверный режим: отчёты из журнала долгов и движений касс ----------
+// локальная дата (toISOString дал бы UTC — до 5 утра по Ташкенту это ещё «вчера»)
+const today = () => new Date().toLocaleDateString('sv-SE');
+const monthStart = () => today().slice(0, 8) + '01';
+
+function QueryList({ def, qkey, load }: { def: ListDef; qkey: string; load: () => Promise<Row[]> }) {
+  const q = useQuery({ queryKey: [qkey], queryFn: load });
+  return <ListPage def={{ ...def, collection: undefined, rows: () => q.data ?? [], note: q.error ? <div className="alert warn">{errorText(q.error)}</div> : def.note }} />;
+}
+
+function ServerBalances() {
+  return (
+    <QueryList
+      qkey="balances"
+      load={async () => {
+        const map = await loadBalances('client');
+        const debts = await loadOrderDebts();
+        const overdue = new Set(debts.filter((d) => d.debtLeft > 0 && d.due && String(d.due) < today()).map((d) => d.clientId));
+        return db.clients.map((c) => {
+          const b = map.get(c.id);
+          const by = Object.fromEntries(db.tradeDirections.map((d) => [`td_${d.id}`, b?.by[d.id] ?? 0]));
+          return { id: c.id, code: c.code, name: c.name, agent: c.agent, territory: c.territory, category: c.category, ...by, other: b?.by[''] ?? 0, balance: b?.total ?? 0, limit: c.creditLimit, overdue: overdue.has(c.id) ? 'Да' : '—' };
+        });
+      }}
+      def={{
+        title: 'Балансы клиентов',
+        sub: 'Общий баланс и разрез по направлениям торговли. Минус — долг клиента.',
+        columns: [
+          { key: 'code', title: 'ID' },
+          { key: 'name', title: 'Клиент', link: (r) => `/clients/${r.id}` },
+          { key: 'agent', title: 'Агент' },
+          { key: 'territory', title: 'Территория' },
+          ...db.tradeDirections.map((d) => ({ key: `td_${d.id}`, title: d.name, kind: 'money' as const, total: true })),
+          { key: 'other', title: 'Без направления', kind: 'money', total: true, hidden: true },
+          { key: 'balance', title: 'Общий баланс', kind: 'money', total: true },
+          { key: 'limit', title: 'Лимит', kind: 'money', hidden: true },
+          { key: 'overdue', title: 'Просрочка' },
+        ],
+        tabs: [
+          { title: 'Все', filter: () => true },
+          { title: 'Должники', filter: (r) => r.balance < 0 },
+          { title: 'Просрочка', filter: (r) => r.overdue === 'Да' },
+        ],
+        filters: [{ key: 'agent', label: 'Агент' }, { key: 'territory', label: 'Территория' }, { key: 'category', label: 'Категория' }],
+      }}
+    />
+  );
+}
+
+function ServerDebtAging() {
+  return (
+    <QueryList
+      qkey="debt-aging"
+      load={async () => {
+        const by = new Map<string, Row>();
+        const now = Date.now();
+        for (const d of await loadOrderDebts()) {
+          const c = db.clients.find((x) => x.id === d.clientId);
+          const r = by.get(d.clientId) ?? { id: d.clientId, name: c?.name ?? '—', agent: c?.agent ?? '', a: 0, b: 0, c: 0, d: 0, total: 0 };
+          const age = (now - new Date(d.shippedAt).getTime()) / 86400000;
+          r[age <= 7 ? 'a' : age <= 14 ? 'b' : age <= 30 ? 'c' : 'd'] += d.debtLeft;
+          r.total += d.debtLeft;
+          by.set(d.clientId, r);
+        }
+        return [...by.values()];
+      }}
+      def={{
+        title: 'Задолженность по отгрузке',
+        sub: 'Остатки долга по отгруженным заказам, по возрасту от даты отгрузки (оплаты гасят старые заказы первыми)',
+        columns: [
+          { key: 'name', title: 'Клиент', link: (r) => `/clients/${r.id}` },
+          { key: 'agent', title: 'Агент' },
+          { key: 'a', title: '0–7 дней', kind: 'money', total: true },
+          { key: 'b', title: '8–14 дней', kind: 'money', total: true },
+          { key: 'c', title: '15–30 дней', kind: 'money', total: true },
+          { key: 'd', title: 'более 30 дней', kind: 'money', total: true },
+          { key: 'total', title: 'Итого', kind: 'money', total: true },
+        ],
+        filters: [{ key: 'agent', label: 'Агент' }],
+      }}
+    />
+  );
+}
+
+const turnoverReport = (party: 'client' | 'supplier') => (
+  <ServerReport
+    period
+    load={async (from, to) => {
+      const rows = await loadTurnover(party, from.slice(0, 10), to.slice(0, 10));
+      const coll = party === 'client' ? db.clients : db.suppliers;
+      return rows.map((r) => {
+        const p = coll.find((x) => x.id === r.id);
+        // дебет/кредит в терминах страницы: отгружено (поступило товара) и оплачено
+        return { id: r.id, name: p?.name ?? '—', agent: p?.agent ?? '', start: r.opening, shipped: r.debit, inc: r.debit, paid: r.credit, end: r.closing };
+      });
+    }}
+    def={
+      party === 'client'
+        ? {
+            title: 'Обороты по всем клиентам',
+            columns: [
+              { key: 'name', title: 'Клиент' },
+              { key: 'agent', title: 'Агент' },
+              { key: 'start', title: 'Сальдо на начало', kind: 'money', total: true },
+              { key: 'shipped', title: 'Начислено (отгрузки)', kind: 'money', total: true },
+              { key: 'paid', title: 'Погашено (оплаты, возвраты)', kind: 'money', total: true },
+              { key: 'end', title: 'Сальдо на конец', kind: 'money', total: true },
+            ],
+            filters: [{ key: 'agent', label: 'Агент' }],
+            dateField: 'none',
+          }
+        : {
+            title: 'Обороты по поставщикам',
+            columns: [
+              { key: 'name', title: 'Поставщик' },
+              { key: 'start', title: 'На начало', kind: 'money', total: true },
+              { key: 'inc', title: 'Поступило товара', kind: 'money', total: true },
+              { key: 'paid', title: 'Оплачено и возвращено', kind: 'money', total: true },
+              { key: 'end', title: 'На конец', kind: 'money', total: true },
+            ],
+            dateField: 'none',
+          }
+    }
+  />
+);
+
+const cashColumns: Column[] = [
+  { key: 'date', title: 'Дата', kind: 'datetime' },
+  { key: 'cashbox', title: 'Касса' },
+  { key: 'kind', title: 'Операция' },
+  { key: 'doc', title: 'Документ' },
+  { key: 'who', title: 'Контрагент' },
+  { key: 'in', title: 'Приход', kind: 'money', total: true },
+  { key: 'out', title: 'Расход', kind: 'money', total: true },
+];
+
+function ServerPnl() {
+  const [from, setFrom] = useState(monthStart());
+  const [to, setTo] = useState(today());
+  const q = useQuery({ queryKey: ['pnl', from, to], queryFn: () => loadPnl(from, to) });
+  return (
+    <div className="page">
+      <PageHeader title="P&L (прибыли и убытки)" sub="По отгрузкам за период · себестоимость FIFO · расходы с отметкой «не учитывать в P&L» исключены" />
+      <div className="card card-pad row">
+        <label className="field" style={{ width: 200 }}>
+          С даты
+          <input className="input" type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </label>
+        <label className="field" style={{ width: 200 }}>
+          По дату
+          <input className="input" type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+        </label>
+        {q.isFetching && <span className="small muted">Загрузка…</span>}
+        {q.error && <span className="small danger">{errorText(q.error)}</span>}
+      </div>
+      <div className="card" style={{ maxWidth: 720 }}>
+        <table className="tbl">
+          <tbody>
+            {(q.data ?? []).map((l) => (
+              <tr key={l.key} style={l.bold ? { background: 'var(--head)', fontWeight: 700 } : undefined}>
+                <td style={{ whiteSpace: 'pre' }}>{l.title}</td>
+                <td className={`r ${l.amount < 0 ? 'danger' : ''}`}>{money(l.amount)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ServerBusinessBalance() {
+  const q = useQuery({ queryKey: ['business-balance'], queryFn: loadBusinessBalance });
+  const b = q.data ?? {};
+  const v = (k: string) => b[k] ?? 0;
+  const assets = v('stock') + v('cash') + v('receivable') + v('staff_cash') + v('supplier_prepaid');
+  const liabilities = v('payable') + v('client_prepaid');
+  return (
+    <div className="page">
+      <PageHeader title="Баланс бизнеса" sub={q.error ? errorText(q.error) : `На ${date(new Date().toISOString())}`} />
+      <div className="grid-kpi">
+        <Kpi label="Активы" value={money(assets)} />
+        <Kpi label="Обязательства" value={money(liabilities)} />
+        <Kpi label="Капитал" value={money(v('equity'))} color="var(--accent)" />
+      </div>
+      <div className="grid-2">
+        <div className="card">
+          <div className="card-head"><h2>Активы</h2></div>
+          <div className="kv">
+            {([['Товар на складах (по себестоимости)', 'stock'], ['Деньги в кассах', 'cash'], ['Дебиторская задолженность клиентов', 'receivable'], ['Деньги у сотрудников (не сданы)', 'staff_cash'], ['Предоплата поставщикам', 'supplier_prepaid']] as const).map(([k, key]) => [<div key={k + 'k'}>{k}</div>, <div key={k + 'v'} className="r">{money(v(key))}</div>])}
+          </div>
+        </div>
+        <div className="card">
+          <div className="card-head"><h2>Обязательства</h2></div>
+          <div className="kv">
+            {([['Долг поставщикам', 'payable'], ['Предоплата клиентов', 'client_prepaid']] as const).map(([k, key]) => [<div key={k + 'k'}>{k}</div>, <div key={k + 'v'}>{money(v(key))}</div>])}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const serverPages: Record<string, () => ReactNode> = {
+  '/finance/turnover': () => turnoverReport('client'),
+  '/finance/supplier-turnover': () => turnoverReport('supplier'),
+  '/finance/balances': () => <ServerBalances />,
+  '/finance/debt-by-shipment': () => <ServerDebtAging />,
+  '/finance/cash-report': () => <ServerReport period load={(f, t) => loadCashFlow(new Date(f).toISOString(), new Date(t).toISOString())} def={{ title: 'Отчёт по кассе', columns: cashColumns, filters: [{ key: 'cashbox', label: 'Касса' }], dateField: 'none' }} />,
+  '/finance/cash-flow': () => (
+    <ServerReport
+      period
+      load={async (f, t) => {
+        const by = new Map<string, Row>();
+        for (const r of await loadCashFlow(new Date(f).toISOString(), new Date(t).toISOString())) {
+          const k = r.kind.replace(/^Сторно: /, '').startsWith('Расход') ? 'Расходы' : r.kind.replace(/^Сторно: /, '');
+          const x = by.get(k) ?? { id: k, kind: k, in: 0, out: 0, count: 0 };
+          // сторно уменьшает свою сторону, а не увеличивает противоположную
+          if (r.kind.startsWith('Сторно')) {
+            x.in -= r.out;
+            x.out -= r.in;
+          } else {
+            x.in += r.in;
+            x.out += r.out;
+          }
+          x.count += 1;
+          by.set(k, x);
+        }
+        return [...by.values()];
+      }}
+      def={{
+        title: 'Движение денежных средств',
+        columns: [
+          { key: 'kind', title: 'Статья' },
+          { key: 'count', title: 'Операций', kind: 'number', total: true },
+          { key: 'in', title: 'Поступления', kind: 'money', total: true },
+          { key: 'out', title: 'Выплаты', kind: 'money', total: true },
+        ],
+        dateField: 'none',
+      }}
+    />
+  ),
+  '/finance/opening': () => (
+    <ListPage
+      def={{
+        title: 'Начальные балансы клиентов',
+        sub: 'Сальдо на дату начала работы (перенос). Минус — долг клиента. Удаление сторнирует запись.',
+        collection: 'clientOpenings',
+        columns: [
+          { key: 'code', title: 'Документ' },
+          { key: 'client', title: 'Клиент' },
+          { key: 'direction', title: 'Направление' },
+          { key: 'date', title: 'На дату', kind: 'date' },
+          { key: 'amount', title: 'Сальдо', kind: 'money', total: true },
+          { key: 'comment', title: 'Комментарий', hidden: true },
+        ],
+        create: {
+          title: 'Начальный баланс',
+          fields: [
+            { key: 'client', label: 'Клиент', type: 'select', options: () => options('clients'), required: true },
+            { key: 'direction', label: 'Направление', type: 'select', options: () => options('tradeDirections') },
+            { key: 'date', label: 'На дату', type: 'date', required: true },
+            { key: 'amount', label: 'Сальдо (минус — долг клиента)', type: 'number', required: true },
+            { key: 'comment', label: 'Комментарий', span: 'all' },
+          ],
+        },
+        editable: true,
+        bulk: [{ label: 'Удалить', remove: true }],
+      }}
+    />
+  ),
+  '/finance/supplier-opening': () => (
+    <ListPage
+      def={{
+        title: 'Начальные балансы поставщиков',
+        sub: 'Минус — наш долг поставщику. Удаление сторнирует запись.',
+        collection: 'supplierOpenings',
+        columns: [
+          { key: 'code', title: 'Документ' },
+          { key: 'supplier', title: 'Поставщик' },
+          { key: 'date', title: 'На дату', kind: 'date' },
+          { key: 'amount', title: 'Сальдо', kind: 'money', total: true },
+        ],
+        create: {
+          title: 'Начальный баланс поставщика',
+          fields: [
+            { key: 'supplier', label: 'Поставщик', type: 'select', options: () => options('suppliers'), required: true },
+            { key: 'date', label: 'На дату', type: 'date', required: true },
+            { key: 'amount', label: 'Сальдо (минус — наш долг)', type: 'number', required: true },
+          ],
+        },
+        editable: true,
+        bulk: [{ label: 'Удалить', remove: true }],
+      }}
+    />
+  ),
+  '/finance/pnl': () => <ServerPnl />,
+  '/finance/business-balance': () => <ServerBusinessBalance />,
+};
+
+export const financePages: Record<string, () => ReactNode> = Object.fromEntries(
+  Object.entries(mockPages).map(([path, page]) => [path, () => (isServerMode() && serverPages[path] ? serverPages[path]() : page())]),
+);

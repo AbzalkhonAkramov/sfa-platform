@@ -35,7 +35,7 @@ def _is_async(item) -> bool:
     return inspect.iscoroutinefunction(getattr(item, "function", None))
 
 
-SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales")
+SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales", "finance")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -73,10 +73,17 @@ async def clean(database):
             .all()
         )
         await c.execute(text(f"TRUNCATE {', '.join(tables)} RESTART IDENTITY CASCADE"))
-        seqs = ["catalog.product_code_seq", "crm.client_code_seq", "sales.order_seq", "sales.trip_seq"] + [
-            f"inventory.stock_doc_{k}_seq"
-            for k in ("purchase", "transfer", "adjustment", "writeoff", "supplier_return")
-        ]
+        seqs = (
+            ["catalog.product_code_seq", "crm.client_code_seq", "sales.order_seq", "sales.trip_seq"]
+            + [
+                f"finance.{k}_seq"
+                for k in ("payment", "supplier_payment", "expense", "cash_income", "cash_transfer", "opening_balance")
+            ]
+            + [
+                f"inventory.stock_doc_{k}_seq"
+                for k in ("purchase", "transfer", "adjustment", "writeoff", "supplier_return")
+            ]
+        )
         for seq in seqs:
             await c.execute(text(f"ALTER SEQUENCE {seq} RESTART"))
         await c.execute(text("DELETE FROM identity.role_permission"))

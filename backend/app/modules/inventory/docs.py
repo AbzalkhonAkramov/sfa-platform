@@ -17,6 +17,7 @@ from app.core.deps import CurrentUser, Session, client_ip
 from app.core.errors import AppError, bad_request, not_found
 from app.core.schemas import Str
 from app.modules.catalog.models import Product
+from app.modules.finance import ledger
 from app.modules.identity.models import User
 from app.modules.identity.service import effective_permissions
 from app.modules.inventory import stock
@@ -473,10 +474,32 @@ async def _post(session: AsyncSession, doc: StockDoc) -> None:
                 )
 
 
+async def _post_supplier_debt(session: AsyncSession, doc: StockDoc) -> None:
+    """Поступление — наш долг поставщику растёт (минус), возврат поставщику — уменьшается."""
+    if doc.kind not in ("purchase", "supplier_return") or not doc.supplier_id:
+        return
+    total = await session.scalar(
+        select(func.coalesce(func.sum(StockDocLine.qty * StockDocLine.price), 0)).where(StockDocLine.doc_id == doc.id)
+    )
+    amount = Decimal(total or 0).quantize(Decimal("0.01"))
+    ledger.post(
+        session,
+        party_type="supplier",
+        party_id=doc.supplier_id,
+        amount=-amount if doc.kind == "purchase" else amount,
+        doc_type=doc.kind,
+        doc_id=doc.id,
+        at=doc.doc_date,
+        doc_number=doc.number,
+        comment="Поступление товара" if doc.kind == "purchase" else "Возврат поставщику",
+    )
+
+
 async def _confirm(session: AsyncSession, doc: StockDoc, user: User) -> None:
     if doc.status not in ("draft", "pending"):
         raise AppError(409, "bad_status", "Документ уже проведён или отменён")
     await _post(session, doc)
+    await _post_supplier_debt(session, doc)
     doc.status = "confirmed"
     doc.confirmed_at = _now()
     doc.confirmed_by = user.id
@@ -635,6 +658,7 @@ async def _transition(doc_id: uuid.UUID, request: Request, session: AsyncSession
         if doc.status != "confirmed":
             raise AppError(409, "bad_status", "Отменить можно только проведённый документ")
         await stock.reverse(session, doc_id=doc.id, at=_now(), doc_type=doc.kind)
+        await ledger.reverse(session, doc.id, "Отмена документа")
         doc.status = "cancelled"
         doc.cancelled_at = _now()
         doc.cancelled_by = user.id

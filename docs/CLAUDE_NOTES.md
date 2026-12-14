@@ -134,3 +134,20 @@
 - Видимость: роль agent/expeditor видит только свои заказы (Employee.user_id); агент всегда создаёт на себя. cost_total скрыт без warehouse.cost.
 - Web: `src/api/orders.ts` (ORDER_ADAPTERS orders/trips, ordersApi, tripsApi, printOrderIds со snapshot для окна печати, bulk через /orders/bulk).
   Preload группами: сначала рейсы, потом заказы. TODO этап 5: долг клиента в правилах и «Приход в кассу» из списка заявок (пока мок).
+
+## Этап 5 — касса и финансы
+- `app/modules/finance/`: models (Cashbox, LedgerEntry, CashMovement, Payment, SupplierPayment, Expense, CashIncome, CashTransfer, OpeningBalance),
+  ledger.py (post/cash/reverse, balances, client_debt, check_cash, order_debts), router.py.
+- Знаки: `ledger_entry.amount` — изменение баланса контрагента, минус = долг клиента / наш долг поставщику. `cash_movement.amount`: + приход.
+  Отмена = сторно (обратные записи reversal=true, у исходных reversed_at). Касса не уходит в минус (check_cash с FOR UPDATE кассы).
+- Хуки: отгрузка sale → −total, возврат с полки → +total, частичный возврат → +разница, отмена/возврат/reopen отгруженного → ledger.reverse(order.id).
+  Поступление → поставщик −Σqty·price (extra_cost не входит), возврат поставщику → +, отмена документа → reverse.
+- Оплаты: кассир (право finance.payments_confirm, без collected_by) — сразу confirmed + проводки; из поля — unconfirmed (не в долге и не в кассе),
+  confirm/reject/cancel `/payments/{id}/{action}`, массово `/payments-bulk`. Агент/экспедитор видят только свои (collected_by подменяется на себя).
+  Номер выдаётся после проверок, чтобы не было дыр.
+- Документы `/supplier-payments`, `/expenses`, `/cash-incomes`, `/cash-transfers`, `/opening-balances`: POST проводит, PUT = сторно + новая проводка, DELETE = отмена.
+- Отчёты: `/finance/balances`, `/statement` (акт сверки; пары запись+сторно внутри периода скрыты), `/turnover`, `/cash-movements`, `/staff-cash`,
+  `/order-debts` (FIFO, оплата с order_id сначала гасит свой заказ), `/pnl`, `/business-balance`. Заказы отдают `debt_left`, клиенты и поставщики — `balance`.
+- Web: `src/api/finance.ts` (FIN_ADAPTERS, paymentsApi, загрузчики отчётов); `financePages` в серверном режиме подменяет отчётные страницы (serverPages).
+  «Приход в кассу» из заявок — через bulk адаптера заказов (`__cashIn`).
+- Не сделано: закрытие периодов, Telegram (акт/подтверждение клиентом), импорт оплат из Excel, у роли agent по умолчанию нет finance.payments (нужно для моб. приложения).

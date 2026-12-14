@@ -18,7 +18,12 @@ import { preloadServerData, type Adapter } from "./remoteRef";
 import { STOCK_ADAPTERS } from "./stockDocs";
 
 // после справочников: пользователи, склад, рейсы; затем заказы (их строки ссылаются на рейсы)
-const PRELOAD = (): Record<string, Adapter>[] => [{ users: REMOTE.users, ...STOCK_ADAPTERS, trips: REMOTE.trips }, { orders: REMOTE.orders }];
+const FIN_PRELOAD = ['payments', 'supplierPayments', 'expenses', 'cashIncomes', 'cashTransfers', 'clientOpenings', 'supplierOpenings', 'employeeBalances'];
+const PRELOAD = (): Record<string, Adapter>[] => [
+  { users: REMOTE.users, ...STOCK_ADAPTERS, trips: REMOTE.trips, cashboxes: REMOTE.cashboxes },
+  { orders: REMOTE.orders },
+  Object.fromEntries(FIN_PRELOAD.map((c) => [c, REMOTE[c]])),
+];
 
 export type Me = {
   id: string;

@@ -1,7 +1,9 @@
 import uuid
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crud import crud_router
 from app.core.schemas import ReqStr, Str
@@ -56,6 +58,17 @@ class SupplierPatch(BaseModel):
 
 class SupplierOut(SupplierIn):
     id: uuid.UUID
+    balance: Decimal = Field(Decimal(0), description="Минус — наш долг поставщику")
+
+
+async def _suppliers_out(session: AsyncSession, rows) -> list[SupplierOut]:
+    from app.modules.finance import ledger
+
+    bal = await ledger.balance_totals(session, "supplier", [r.id for r in rows])
+    return [
+        SupplierOut(**{f: getattr(r, f) for f in SupplierIn.model_fields}, id=r.id, balance=bal.get(r.id, Decimal(0)))
+        for r in rows
+    ]
 
 
 warehouses = crud_router(
@@ -91,4 +104,5 @@ suppliers = crud_router(
         "uq_supplier_name": "Поставщик с таким названием уже есть",
         "uq_supplier_code": "Поставщик с таким кодом уже есть",
     },
+    to_out=_suppliers_out,
 )

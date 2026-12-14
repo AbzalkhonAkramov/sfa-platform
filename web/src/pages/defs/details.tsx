@@ -2,7 +2,8 @@
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Printer, Truck, X } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { cashTransfer, paymentsApi } from '@/api/finance';
 import type { Row } from '@/components/types';
 import { DataTable } from '@/components/DataTable';
 import { Badge, Kpi, Modal, useToast } from '@/components/ui';
@@ -45,7 +46,7 @@ const orderLink = (code?: string) => {
 const payHistory = (p: Row): Row[] =>
   p.history ?? [
     { at: p.createdAt ?? p.date, action: 'Создана', by: `${p.collector} (${p.collectorRole})` },
-    ...(p.status === 'Подтверждена' && p.collectorRole !== 'Кассир' ? [{ at: p.confirmedAt ?? p.date, action: 'Подтверждена кассиром', by: 'Кассир' }] : []),
+    ...(p.status === 'Подтверждена' && p.collectorRole !== 'Кассир' ? [{ at: p.confirmedAt ?? p.date, action: 'Подтверждена кассиром', by: p.confirmedBy || 'Кассир' }] : []),
     ...(p.status === 'Отклонена' ? [{ at: p.date, action: 'Отклонена', by: 'Кассир' }] : []),
   ];
 
@@ -55,10 +56,28 @@ export function PaymentViewPage() {
   const qc = useQueryClient();
   const [, force] = useState(0);
   const [ask, setAsk] = useState<'confirm' | 'reject' | 'cancel' | null>(null);
+  const server = isServerMode();
+  const loaded = useQuery({ queryKey: ['payments', 'one', id], queryFn: () => paymentsApi.get(id!), enabled: server && !!id });
   const p = db.payments.find((x) => x.id === id);
-  if (!p) return <div className="empty">Оплата не найдена</div>;
+  if (server && loaded.isLoading) return <div className="empty">Загрузка…</div>;
+  if (!p) return <div className="empty">{loaded.error ? errorText(loaded.error) : 'Оплата не найдена'}</div>;
   const client = db.clients.find((c) => c.name === p.client);
-  const act = (kind: 'confirm' | 'reject' | 'cancel') => {
+  // сервер: касса оплаты или первая активная — кассир может перенести в другую правкой оплаты
+  const confirmBox = p.cashbox || db.cashboxes.find((c) => c.active !== false)?.name;
+  const act = async (kind: 'confirm' | 'reject' | 'cancel') => {
+    if (server) {
+      try {
+        const r = await paymentsApi.action(p.id, kind, kind === 'confirm' ? confirmBox : undefined);
+        qc.invalidateQueries({ queryKey: ['payments'] });
+        qc.invalidateQueries({ queryKey: ['cashboxes'] });
+        toast(`Оплата ${r.code}: ${String(r.status).toLowerCase()}`);
+      } catch (e) {
+        toast(errorText(e));
+      }
+      setAsk(null);
+      force((x) => x + 1);
+      return;
+    }
     const status = kind === 'confirm' ? 'Подтверждена' : kind === 'reject' ? 'Отклонена' : 'Аннулирована';
     const at = new Date().toISOString();
     p.history = [...payHistory(p), { at, action: status, by: 'Администратор' }];
@@ -69,7 +88,7 @@ export function PaymentViewPage() {
     force((x) => x + 1);
   };
   const TEXT = {
-    confirm: ['Подтвердить получение денег?', `${money(p.amount)} сум поступят в кассу «${p.cashbox || 'Основная касса'}», долг клиента уменьшится.`],
+    confirm: ['Подтвердить получение денег?', `${money(p.amount)} сум поступят в кассу «${server ? confirmBox ?? '—' : p.cashbox || 'Основная касса'}», долг клиента уменьшится.`],
     reject: ['Отклонить оплату?', 'Деньги не поступят в кассу, долг клиента не изменится. Сотрудник увидит отказ в приложении.'],
     cancel: ['Аннулировать оплату?', 'Оплата будет сторнирована: сумма уйдёт из кассы, долг клиента вернётся. Запись останется в истории.'],
   } as const;
@@ -503,8 +522,20 @@ export function CashTransferModal({ onClose }: { onClose: () => void }) {
           <button
             className="btn primary"
             disabled={!!err || sum <= 0}
-            onClick={() => {
+            onClick={async () => {
               const dst = boxes.find((b) => b.id === to)!;
+              if (isServerMode()) {
+                try {
+                  await cashTransfer(src!.name, dst.name, sum, comment);
+                  qc.invalidateQueries({ queryKey: ['cashboxes'] });
+                  qc.invalidateQueries({ queryKey: ['cashTransfers'] });
+                  toast(`Переведено ${money(sum)} сум: ${src!.name} → ${dst.name}`);
+                  onClose();
+                } catch (e) {
+                  toast(errorText(e));
+                }
+                return;
+              }
               src!.balance -= sum;
               dst.balance += sum;
               db.cashTransfers = [{ id: newId('ct'), date: new Date().toISOString(), from: src!.name, to: dst.name, amount: sum, comment }, ...(db.cashTransfers ?? [])];

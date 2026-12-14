@@ -26,6 +26,7 @@ from app.core.errors import AppError, bad_request
 from app.modules.catalog.models import Product
 from app.modules.catalog.router import current_prices
 from app.modules.crm.models import Client
+from app.modules.finance import ledger
 from app.modules.identity.models import User
 from app.modules.inventory import stock
 from app.modules.inventory.models import StockMovement, Warehouse
@@ -49,8 +50,23 @@ def money(v: Decimal) -> Decimal:
 
 
 async def client_debt(session: AsyncSession, client_id: uuid.UUID) -> Decimal:
-    """Текущий долг клиента. До модуля финансов (этап 5) долгов в системе нет."""
-    return ZERO
+    """Текущий долг клиента (с учётом предоплаты) — из журнала долгов."""
+    return await ledger.client_debt(session, client_id)
+
+
+def post_debt(session: AsyncSession, order: SalesOrder, amount: Decimal, comment: str) -> None:
+    """Проводка по долгу клиента от заказа: минус — долг растёт."""
+    ledger.post(
+        session,
+        party_type="client",
+        party_id=order.client_id,
+        amount=amount,
+        doc_type="order",
+        doc_id=order.id,
+        trade_direction_id=order.trade_direction_id,
+        doc_number=order.number,
+        comment=comment,
+    )
 
 
 # ---------- сборка заказа ----------
@@ -285,10 +301,16 @@ async def ship(session: AsyncSession, order: SalesOrder, lines: list[SalesOrderL
         cost_total += ln.cost
     order.cost_total = cost_total
     order.shipped_at = at
+    totals(order, lines)
+    if order.kind == "sale":
+        post_debt(session, order, -order.total, "Отгрузка")
+    elif order.kind == "shelf_return":
+        post_debt(session, order, order.total, "Возврат с полки")
 
 
 async def unship(session: AsyncSession, order: SalesOrder, lines: list[SalesOrderLine]) -> None:
     await stock.reverse(session, doc_id=order.id, at=now(), doc_type="order")
+    await ledger.reverse(session, order.id, "Отмена отгрузки")
     for ln in lines:
         ln.cost = None
         ln.returned_qty = ZERO
@@ -332,7 +354,9 @@ async def partial_return(
         order.cost_total = (order.cost_total or ZERO) - money(unit * qty)
     if returned == 0:
         raise bad_request("nothing", "Укажите количество к возврату")
+    before = order.total
     totals(order, lines)
+    post_debt(session, order, before - order.total, "Частичный возврат")
     return returned
 
 

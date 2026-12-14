@@ -4,6 +4,7 @@ import { ApiError, http } from "./http";
 import { REF_ADAPTERS, type Adapter } from "./remoteRef";
 import { STOCK_ADAPTERS } from "./stockDocs";
 import { ORDER_ADAPTERS } from "./orders";
+import { FIN_ADAPTERS } from "./finance";
 
 export const ROLE_CODES: Record<string, string> = {
   Администратор: "admin",
@@ -51,6 +52,7 @@ export const REMOTE: Record<string, Adapter> = {
   ...REF_ADAPTERS,
   ...STOCK_ADAPTERS,
   ...ORDER_ADAPTERS,
+  ...FIN_ADAPTERS,
   users: {
     list: async () =>
       (await http<{ items: any[] }>("/users?limit=500")).items.map(userIn),

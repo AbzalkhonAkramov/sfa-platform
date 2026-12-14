@@ -13,6 +13,7 @@ from app.core.deps import CurrentUser, Session, client_ip
 from app.core.errors import AppError, bad_request, not_found
 from app.core.schemas import Str
 from app.modules.crm.models import Client
+from app.modules.finance import ledger
 from app.modules.identity.models import User
 from app.modules.org.models import Employee
 from app.modules.sales import service as svc
@@ -144,6 +145,7 @@ class OrderOut(BaseModel):
     qty: Decimal
     returned_qty: Decimal
     bonus_qty: Decimal
+    debt_left: Decimal = Decimal(0)
     violations: list[str]
     comment: str | None
     note: str | None
@@ -228,6 +230,8 @@ async def _out(
             )
         ).all()
     )
+    debt_clients = list({o.client_id for o in orders if o.kind == "sale" and o.status in svc.SHIPPED})
+    debts = await ledger.order_debts(session, debt_clients)
     base_ids = {o.base_order_id for o in orders if o.base_order_id}
     base_numbers = (
         dict((await session.execute(select(SalesOrder.id, SalesOrder.number).where(SalesOrder.id.in_(base_ids)))).all())
@@ -256,6 +260,7 @@ async def _out(
                 returned_qty=a[2] if a else 0,
                 bonus_qty=bonus.get(o.id) or 0,
                 created_by_name=names.get(o.created_by),
+                debt_left=debts.get(o.id, 0),
                 lines=[
                     LineOut(
                         **{f: getattr(ln, f) for f in LineOut.model_fields if f != "cost"},
@@ -606,6 +611,7 @@ async def bulk(body: BulkIn, request: Request, session: Session, user: CurrentUs
             results.append(BulkResult(id=oid, ok=True))
         except AppError as e:
             await session.rollback()
+            await session.refresh(user)  # после отката объекты сессии устаревают
             results.append(BulkResult(id=oid, ok=False, error=e.detail["message"]))
     return results
 

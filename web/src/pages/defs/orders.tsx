@@ -300,8 +300,11 @@ const ordersDef: ListDef = {
         { key: 'method', label: 'Способ оплаты', type: 'select', options: () => options('paymentMethods'), required: true, default: 'Наличные' },
         { key: 'mode', label: 'Сумма', type: 'select', options: ['Остаток долга по заказу', 'Полная сумма заказа'], default: 'Полная сумма заказа' },
       ],
-      patchFrom: () => ({}),
-      onRun: (_ids, rows, v) => cashIn(rows, v!),
+      // сервер: оплаты создаются через массовое действие адаптера заказов (ошибка покажется уведомлением)
+      patchFrom: (v) => (isServerMode() ? { __cashIn: v } : {}),
+      onRun: (_ids, rows, v) => {
+        if (!isServerMode()) cashIn(rows, v!);
+      },
     },
     { label: 'Собрать заказ (общий итог)', onRun: (ids) => printOrderIds('load-sheet', ids, { title: 'Сборка заказов: общий итог' }) },
     { label: 'Показать на карте', onRun: (ids) => showOnMap(ids) },

@@ -120,7 +120,7 @@ const profit = () =>
   });
 
 /** Серверный отчёт за дату/период: поля периода над таблицей, строки — с сервера. */
-function ServerReport({
+export function ServerReport({
   def,
   period,
   load,
@@ -129,7 +129,7 @@ function ServerReport({
   period: boolean;
   load: (from: string, to: string) => Promise<Row[]>;
 }) {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = new Date().toLocaleDateString("sv-SE"); // локальная дата, не UTC
   const [from, setFrom] = useState(today.slice(0, 8) + "01");
   const [to, setTo] = useState(today);
   const q = useQuery({

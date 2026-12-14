@@ -331,7 +331,7 @@ const supRow = (s: any): Row => ({
   phone: s.phone ?? "",
   address: s.address ?? "",
   bank: s.bank ?? "",
-  balance: 0,
+  balance: Number(s.balance ?? 0),
   active: s.is_active,
 });
 const supBody = (d: Partial<Row>) => {

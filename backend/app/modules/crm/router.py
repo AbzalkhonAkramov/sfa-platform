@@ -11,6 +11,7 @@ from app.core.crud import crud_router
 from app.core.errors import bad_request
 from app.core.schemas import ReqStr, Str
 from app.modules.crm.models import Client, ClientAssignment, ClientTag
+from app.modules.finance import ledger
 from app.modules.identity.models import User
 from app.modules.org.models import Employee
 from app.modules.ref.models import MODELS
@@ -102,7 +103,7 @@ class ClientOut(_ClientBase):
     is_active: bool
     assignments: list[Assignment]
     tag_ids: list[uuid.UUID]
-    balance: Decimal = Field(Decimal(0), description="Будет считаться модулем «Финансы»; минус — долг")
+    balance: Decimal = Field(Decimal(0), description="Баланс по журналу долгов (все направления); минус — долг")
 
 
 async def clients_out(session: AsyncSession, rows) -> list[ClientOut]:
@@ -118,6 +119,7 @@ async def clients_out(session: AsyncSession, rows) -> list[ClientOut]:
                 slot=a.slot, employee_id=a.employee_id, weekdays=list(a.weekdays or []), week_period=a.week_period
             )
         )
+    bal = await ledger.balance_totals(session, "client", ids)
     tags: dict[uuid.UUID, list[uuid.UUID]] = {}
     for cid, tid in (
         await session.execute(select(ClientTag.client_id, ClientTag.tag_id).where(ClientTag.client_id.in_(ids)))
@@ -133,6 +135,7 @@ async def clients_out(session: AsyncSession, rows) -> list[ClientOut]:
                 },
                 "assignments": asg.get(r.id, []),
                 "tag_ids": tags.get(r.id, []),
+                "balance": bal.get(r.id, Decimal(0)),
             }
         )
         for r in rows

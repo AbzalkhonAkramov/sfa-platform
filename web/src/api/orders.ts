@@ -4,6 +4,7 @@ import { db, type Row } from '@/mocks/db';
 import { openPrint, type PrintKind } from '@/lib/print';
 import { ApiError, http } from './http';
 import { isServerMode } from './auth';
+import { paymentsApi } from './finance';
 import type { Adapter } from './remoteRef';
 
 export const ORDER_STATUS: Record<string, string> = {
@@ -89,7 +90,7 @@ export function orderRow(o: any): Row {
     discountSum: num(o.discount_total),
     discountPct: num(o.total) + num(o.discount_total) ? Math.round((num(o.discount_total) / (num(o.total) + num(o.discount_total))) * 1000) / 10 : 0,
     costTotal: o.cost_total == null ? null : num(o.cost_total),
-    debtLeft: 0,
+    debtLeft: num(o.debt_left),
     qty: num(o.qty),
     volume: num(o.qty),
     bonusQty: num(o.bonus_qty),
@@ -228,6 +229,7 @@ export function printOrderIds(kind: PrintKind, ids: string[], extra: Record<stri
 }
 
 async function bulk(ids: string[], patch: Record<string, any>) {
+  if (patch.__cashIn) return paymentsApi.fromOrders(ids.map((id) => byId('orders', id)).filter(Boolean) as Row[], patch.__cashIn);
   const body: Record<string, unknown> = { ids };
   if (patch.status) {
     const cur = new Set(ids.map((id) => byId('orders', id)?.status));
