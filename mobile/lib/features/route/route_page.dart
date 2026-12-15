@@ -12,6 +12,7 @@ import '../../core/widgets/sync_button.dart';
 import '../../data/repository.dart';
 import '../../l10n/l10n_ext.dart';
 import '../clients/client_page.dart';
+import '../clients/new_client_page.dart';
 
 /// Маршрут дня: клиенты, закреплённые за агентом на выбранный день недели (по умолчанию — сегодня), или все.
 class RoutePage extends StatefulWidget {
@@ -26,11 +27,18 @@ class _RoutePageState extends State<RoutePage> {
   int? _day = DateTime.now().weekday; // null — все клиенты
   String _q = '';
   bool _showBalance = true;
+  bool _canCreate = false;
 
   @override
   void initState() {
     super.initState();
-    _repo.config().then((c) => mounted ? setState(() => _showBalance = c.showBalance) : null);
+    () async {
+      final c = await _repo.config();
+      final me = await _repo.me();
+      if (mounted) {
+        setState(() => (_showBalance = c.showBalance, _canCreate = c.clientCanCreate && (me?.can('clients.create') ?? false)));
+      }
+    }();
   }
 
   bool _match(Client c) {
@@ -48,6 +56,14 @@ class _RoutePageState extends State<RoutePage> {
     final today = DateTime.now().weekday;
     return Scaffold(
       appBar: AppBar(title: Text(context.tr('route.title')), actions: const [SyncButton()]),
+      floatingActionButton:
+          _canCreate
+              ? FloatingActionButton.extended(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NewClientPage())),
+                icon: const Icon(Icons.add_business_outlined),
+                label: Text(context.tr('newClient.title')),
+              )
+              : null,
       body: StreamBuilder<List<Client>>(
         stream: _repo.watchClients(),
         builder: (context, snap) {
@@ -216,7 +232,11 @@ class _ClientTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(color: AppColors.neutral),
                       ),
-                    if (c.status == 'pending')
+                    if (c.syncState == 'failed')
+                      Text(context.tr('newClient.rejected'), style: const TextStyle(color: AppColors.danger, fontSize: 12))
+                    else if (c.syncState == 'outbox')
+                      Text(context.tr('newClient.notSent'), style: const TextStyle(color: AppColors.warning, fontSize: 12))
+                    else if (c.status == 'pending')
                       Text(context.tr('client.pending'), style: const TextStyle(color: AppColors.warning, fontSize: 12)),
                   ],
                 ),

@@ -43,6 +43,10 @@ class AppSettingsCfg {
   }
 
   bool get showBalance => _get('client', 'show_balance', true);
+  bool get clientCanCreate => _get('client', 'can_create', true);
+  bool get clientRequireLocation => _get('client', 'require_location', true);
+  bool get clientRequirePhone => _get('client', 'require_phone', true);
+  String get phonePrefix => _get('client', 'phone_prefix', '+998');
   bool get hideOutOfStock => _get('order', 'hide_out_of_stock', false);
   bool get commentRequired => _get('order', 'comment_required', false);
   num get minSum => _get<num>('order', 'min_sum', 0);
@@ -292,6 +296,7 @@ class Repository {
     await (db.delete(db.orders)..where((o) => o.id.equals(id))).go();
     await (db.delete(db.payments)..where((o) => o.id.equals(id))).go();
     await (db.delete(db.visits)..where((o) => o.id.equals(id))).go();
+    await (db.delete(db.clients)..where((o) => o.id.equals(id) & o.syncState.isNotNull())).go();
     final ph = await (db.select(db.photos)..where((o) => o.id.equals(id))).getSingleOrNull();
     if (ph?.localPath != null && File(ph!.localPath!).existsSync()) File(ph.localPath!).deleteSync();
     await (db.delete(db.photos)..where((o) => o.id.equals(id))).go();
@@ -307,6 +312,9 @@ class Repository {
       ..where((o) => o.id.equals(id))).write(const PaymentsCompanion(status: Value('outbox'), error: Value(null)));
     await (db.update(db.visits)
       ..where((o) => o.id.equals(id))).write(const VisitsCompanion(status: Value('outbox'), error: Value(null)));
+    await (db.update(db.clients)..where(
+      (o) => o.id.equals(id) & o.syncState.isNotNull(),
+    )).write(const ClientsCompanion(syncState: Value('outbox'), syncError: Value(null)));
     await (db.update(db.photos)
       ..where((o) => o.id.equals(id))).write(const PhotosCompanion(status: Value('outbox'), error: Value(null)));
   });
@@ -449,4 +457,85 @@ class Repository {
     });
     return id;
   }
+
+  // ---------- новый клиент ----------
+  /// Клиент создаётся локально (сразу доступен для визита и заказа) и ставится в очередь раньше своих документов.
+  Future<Client> createClient({
+    required String name,
+    required String territoryId,
+    required String categoryId,
+    String? contactName,
+    String? phone,
+    String? address,
+    String? landmark,
+    String? inn,
+    String? note,
+    Fix? fix,
+    List<int> weekdays = const [],
+  }) async {
+    final id = _uuid.v4();
+    String? t(String? s) => (s == null || s.trim().isEmpty) ? null : s.trim();
+    final days = weekdays.toSet().toList()..sort();
+    final payload = {
+      'id': id,
+      'name': name.trim(),
+      'territory_id': territoryId,
+      'category_id': categoryId,
+      if (t(contactName) != null) 'contact_name': t(contactName),
+      if (t(phone) != null) 'phone': t(phone),
+      if (t(address) != null) 'address': t(address),
+      if (t(landmark) != null) 'landmark': t(landmark),
+      if (t(inn) != null) 'inn': t(inn),
+      if (t(note) != null) 'note': t(note),
+      if (fix != null) 'lat': double.parse(fix.lat.toStringAsFixed(6)),
+      if (fix != null) 'lng': double.parse(fix.lng.toStringAsFixed(6)),
+      'weekdays': days,
+    };
+    await db.transaction(() async {
+      await db
+          .into(db.clients)
+          .insert(
+            ClientsCompanion.insert(
+              id: id,
+              code: '',
+              name: name.trim(),
+              contactName: Value(t(contactName)),
+              phone: Value(t(phone)),
+              address: Value(t(address)),
+              landmark: Value(t(landmark)),
+              lat: Value(fix?.lat),
+              lng: Value(fix?.lng),
+              territoryId: Value(territoryId),
+              categoryId: Value(categoryId),
+              status: const Value('pending'),
+              weekdays: Value(days.join(',')),
+              syncState: const Value('outbox'),
+            ),
+          );
+      await db
+          .into(db.outbox)
+          .insert(OutboxCompanion.insert(id: id, kind: 'client', payload: jsonEncode(payload), createdAt: DateTime.now()));
+    });
+    return (await client(id))!;
+  }
+
+  /// Похожие клиенты по телефону (последние 7 цифр) или точному названию — чтобы не завести дубль.
+  Future<List<Client>> similarClients(String name, String phone) async {
+    final digits = phone.replaceAll(RegExp(r'\D'), '');
+    final n = name.trim().toLowerCase();
+    if (n.length < 3 && digits.length < 7) return [];
+    final all = await db.select(db.clients).get();
+    return all.where((c) {
+      final cd = (c.phone ?? '').replaceAll(RegExp(r'\D'), '');
+      final byPhone = digits.length >= 7 && cd.length >= 7 && cd.endsWith(digits.substring(digits.length - 7));
+      final byName = n.length >= 3 && c.name.toLowerCase() == n;
+      return byPhone || byName;
+    }).toList();
+  }
+
+  Stream<List<Client>> watchLocalClients() =>
+      (db.select(db.clients)
+            ..where((c) => c.syncState.isNotNull())
+            ..orderBy([(c) => OrderingTerm.asc(c.name)]))
+          .watch();
 }

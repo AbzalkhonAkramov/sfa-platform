@@ -23,6 +23,8 @@ export const SERVER_CFG_SECTIONS: { title: string; fields: FieldDef[] }[] = [
       { key: 'client.show_balance', label: 'Показывать баланс клиента', type: 'checkbox' },
       { key: 'client.can_create', label: 'Разрешить добавлять клиентов', type: 'checkbox' },
       { key: 'client.can_edit', label: 'Разрешить редактировать клиентов', type: 'checkbox' },
+      { key: 'client.require_location', label: 'Новый клиент: координаты обязательны', type: 'checkbox' },
+      { key: 'client.require_phone', label: 'Новый клиент: телефон обязателен', type: 'checkbox' },
       { key: 'client.phone_prefix', label: 'Префикс телефона' },
     ],
   },

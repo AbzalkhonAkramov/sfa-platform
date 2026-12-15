@@ -201,3 +201,9 @@
 - Мобильные заказы/оплаты задним числом в закрытый период получают 409 → в приложении «Отклонён» с текстом.
 - Web: `pages/defs/closingServer.tsx` (строка «Все разделы сразу», «Открыть», исключения по ролям).
 - conftest обнуляет TELEGRAM_BOT_TOKEN — иначе тесты берут настоящий токен из backend/.env.
+
+## Этап 11 — новые клиенты из приложения
+- `POST /sync/clients` (sync/router.py): id с устройства, идемпотентно (чужой id → 409); статус всегда pending; закрепление slot 1 за агентом с днями; код через `crm.router.client_before`. Конфиг client: can_create, require_location, require_phone (+ подписи в web/api/mobile.ts).
+- Заказ на pending-клиента → «На одобрении» (правило «Клиент не подтверждён»).
+- Mobile: Drift schemaVersion 3 — clients.syncState (outbox|failed|null) и syncError. Outbox kind `client` идёт раньше своих заказов/фото (по createdAt). applySnapshot не удаляет клиентов из очереди и не перезаписывает их. `features/clients/new_client_page.dart`: GPS, дни, фото фасада, проверка дублей по телефону (последние 7 цифр)/названию.
+- Web: ClientOut.created_at; «Неподтверждённые клиенты»: «Подтвердить» и «Отклонить (деактивировать)» (клиенты не удаляются).

@@ -342,7 +342,7 @@ export const clientsPages: Record<string, () => ReactNode> = {
         title: 'Неподтверждённые клиенты',
         sub: 'Точки, добавленные агентами из приложения. После проверки становятся активными.',
         collection: 'clients',
-        tabs: [{ title: 'Ждут проверки', filter: (r: Row) => r.status === 'pending' }],
+        tabs: [{ title: 'Ждут проверки', filter: (r: Row) => r.status === 'pending' && r.active !== false }],
         columns: [
           { key: 'name', title: 'Название', link: (r) => `/clients/${r.id}` },
           { key: 'agent', title: 'Добавил агент' },
@@ -353,7 +353,7 @@ export const clientsPages: Record<string, () => ReactNode> = {
         ],
         bulk: [
           { label: 'Подтвердить', patch: { status: 'active' } },
-          { label: 'Отклонить', remove: true },
+          { label: 'Отклонить (деактивировать)', patch: { active: false }, confirm: 'Деактивировать выбранных клиентов? Они пропадут из маршрута агента; история заказов сохранится.' },
         ],
       }}
     />

@@ -30,6 +30,10 @@ class Clients extends Table {
   /// JSON [{trade_direction_id, balance}]
   TextColumn get balancesJson => text().withDefault(const Constant('[]'))();
 
+  /// Клиент, добавленный в приложении: outbox — ждёт отправки, failed — отклонён сервером; null — с сервера.
+  TextColumn get syncState => text().nullable()();
+  TextColumn get syncError => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -171,11 +175,11 @@ class Payments extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Очередь документов на отправку (order | payment | visit | photo). id = UUID документа (он же id на сервере — повтор безопасен).
+/// Очередь документов на отправку (client | order | payment | visit | photo). id = UUID документа (он же id на сервере — повтор безопасен).
 class Outbox extends Table {
   TextColumn get id => text()();
 
-  /// order | payment | visit | photo
+  /// client | order | payment | visit | photo
   TextColumn get kind => text()();
   TextColumn get payload => text()();
   DateTimeColumn get createdAt => dateTime()();
@@ -204,7 +208,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -213,6 +217,10 @@ class AppDatabase extends _$AppDatabase {
         await m.addColumn(orders, orders.visitId);
         await m.createTable(visits);
         await m.createTable(photos);
+      }
+      if (from < 3) {
+        await m.addColumn(clients, clients.syncState);
+        await m.addColumn(clients, clients.syncError);
       }
     },
   );

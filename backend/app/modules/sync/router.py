@@ -14,16 +14,18 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crud import check_perm
 from app.core.deps import CurrentUser, Session, client_ip
 from app.core.errors import AppError
+from app.core.schemas import ReqStr, Str
 from app.modules.catalog.models import Product, ProductBarcode
 from app.modules.catalog.router import current_prices
 from app.modules.crm.models import Client, ClientAssignment
+from app.modules.crm.router import client_before
 from app.modules.finance import ledger
 from app.modules.finance.models import Payment
 from app.modules.identity.models import User
@@ -55,7 +57,14 @@ REFS = (
 
 # Значения по умолчанию (ТЗ §13.2). Офис меняет их на странице «Мобильные приложения».
 DEFAULT_CONFIG: dict[str, Any] = {
-    "client": {"can_create": True, "can_edit": False, "show_balance": True, "phone_prefix": "+998"},
+    "client": {
+        "can_create": True,
+        "can_edit": False,
+        "show_balance": True,
+        "phone_prefix": "+998",
+        "require_location": True,
+        "require_phone": True,
+    },
     "order": {
         "hide_out_of_stock": False,
         "comment_required": False,
@@ -112,6 +121,29 @@ def _num(v: Decimal | None) -> float | None:
 
 def _s(v: Any) -> str | None:
     return None if v is None else str(v)
+
+
+def _client_json(c: Client, weekdays: list[int], bal: dict) -> dict:
+    return {
+        "id": str(c.id),
+        "code": c.code,
+        "name": c.name,
+        "legal_name": c.legal_name,
+        "contact_name": c.contact_name,
+        "phone": c.phone,
+        "address": c.address,
+        "landmark": c.landmark,
+        "lat": _num(c.lat),
+        "lng": _num(c.lng),
+        "territory_id": _s(c.territory_id),
+        "category_id": _s(c.category_id),
+        "price_type_id": _s(c.price_type_id),
+        "credit_limit": _num(c.credit_limit),
+        "status": c.status,
+        "weekdays": weekdays,
+        "balance": _num(sum(bal.values(), ZERO)),
+        "balances": [{"trade_direction_id": _s(td), "balance": _num(v)} for td, v in bal.items() if v],
+    }
 
 
 @router.get("/pull")
@@ -237,31 +269,7 @@ async def pull(session: Session, user: CurrentUser):
             "permissions": perms,
         },
         "config": await effective_config(session, me.id),
-        "clients": [
-            {
-                "id": str(c.id),
-                "code": c.code,
-                "name": c.name,
-                "legal_name": c.legal_name,
-                "contact_name": c.contact_name,
-                "phone": c.phone,
-                "address": c.address,
-                "landmark": c.landmark,
-                "lat": _num(c.lat),
-                "lng": _num(c.lng),
-                "territory_id": _s(c.territory_id),
-                "category_id": _s(c.category_id),
-                "price_type_id": _s(c.price_type_id),
-                "credit_limit": _num(c.credit_limit),
-                "status": c.status,
-                "weekdays": assigned.get(c.id, []),
-                "balance": _num(sum(bal.get(c.id, {}).values(), ZERO)),
-                "balances": [
-                    {"trade_direction_id": _s(td), "balance": _num(v)} for td, v in bal.get(c.id, {}).items() if v
-                ],
-            }
-            for c in clients
-        ],
+        "clients": [_client_json(c, assigned.get(c.id, []), bal.get(c.id, {})) for c in clients],
         "products": [
             {
                 "id": str(p.id),
@@ -431,3 +439,79 @@ async def devices(session: Session, user: CurrentUser):
         }
         for d, eid, name in rows
     ]
+
+
+# ---------- новый клиент из приложения ----------
+class MobileClientIn(BaseModel):
+    """Точка, найденная агентом в поле. Создаётся со статусом «Ждёт проверки» и закрепляется за агентом."""
+
+    id: uuid.UUID = Field(description="UUID с устройства: повторная отправка не создаёт дубль")
+    name: ReqStr = Field(min_length=1, max_length=255)
+    territory_id: uuid.UUID
+    category_id: uuid.UUID
+    legal_name: Str = Field(None, max_length=255)
+    contact_name: Str = Field(None, max_length=128)
+    phone: Str = Field(None, max_length=32)
+    address: Str = Field(None, max_length=255)
+    landmark: Str = Field(None, max_length=255)
+    inn: Str = Field(None, pattern=r"^\d{9}(\d{5})?$")
+    lat: Decimal | None = Field(None, ge=-90, le=90)
+    lng: Decimal | None = Field(None, ge=-180, le=180)
+    type_id: uuid.UUID | None = None
+    channel_id: uuid.UUID | None = None
+    note: Str = Field(None, max_length=1000)
+    weekdays: list[int] = Field(default_factory=list, max_length=7)
+
+    @field_validator("weekdays")
+    @classmethod
+    def _days(cls, v: list[int]) -> list[int]:
+        if any(d < 1 or d > 7 for d in v):
+            raise ValueError("Дни недели: 1..7")
+        return sorted(set(v))
+
+
+@router.post("/clients", status_code=201)
+async def create_client(body: MobileClientIn, request: Request, session: Session, user: CurrentUser):
+    await check_perm(session, user, "clients.create")
+    me = await _agent(session, user)
+    cfg = await effective_config(session, me.id)
+    if not cfg["client"].get("can_create", True):
+        raise AppError(403, "client_create_disabled", "Добавление клиентов из приложения отключено")
+    if (dup := await session.get(Client, body.id)) is not None:  # повторная отправка
+        if dup.created_by != user.id:
+            raise AppError(409, "id_taken", "Клиент с таким идентификатором уже существует")
+        c = dup
+    else:
+        if cfg["client"].get("require_location") and (body.lat is None or body.lng is None):
+            raise AppError(422, "location_required", "Нужны координаты точки")
+        if cfg["client"].get("require_phone") and not body.phone:
+            raise AppError(422, "phone_required", "Укажите телефон клиента")
+        data = body.model_dump(exclude={"id", "weekdays"})
+        data["code"] = None
+        c = Client(id=body.id, status="pending", created_by=user.id, updated_by=user.id)
+        await client_before(session, c, data, user)
+        for k, v in data.items():
+            setattr(c, k, v)
+        session.add(c)
+        await session.flush()
+        session.add(ClientAssignment(client_id=c.id, slot=1, employee_id=me.id, weekdays=body.weekdays))
+        audit(
+            session,
+            user_id=user.id,
+            entity="client",
+            entity_id=c.id,
+            action="create",
+            after={**body.model_dump(mode="json"), "source": "mobile"},
+            ip=client_ip(request),
+        )
+        await session.commit()
+        await session.refresh(c)
+    days = (
+        await session.scalar(
+            select(ClientAssignment.weekdays).where(
+                ClientAssignment.client_id == c.id, ClientAssignment.employee_id == me.id
+            )
+        )
+    ) or []
+    bal = (await ledger.balances(session, "client", [c.id])).get(c.id, {})
+    return _client_json(c, sorted(days), bal)

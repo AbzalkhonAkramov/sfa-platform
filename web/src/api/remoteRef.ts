@@ -562,6 +562,7 @@ const clientRow = (c: any): Row => {
   row.location = row.lat !== null ? { lat: row.lat, lng: row.lng } : null;
   row.balance = Number(c.balance);
   row.debt = Math.max(0, -row.balance);
+  row.createdAt = c.created_at ?? "";
   return row;
 };
 const clientBody = (d: Partial<Row>, current?: Row) => {

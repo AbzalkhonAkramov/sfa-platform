@@ -1,11 +1,13 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/db/database.dart';
 import '../../core/di/injection.dart';
 import '../../core/format.dart';
+import '../../core/sync/sync_cubit.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/labels.dart';
 import '../../core/widgets/state_views.dart';
@@ -93,6 +95,7 @@ class _ClientPageState extends State<ClientPage> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 _info(c),
+                                if (c.syncState != null) ...[const SizedBox(height: 10), _syncBanner(c)],
                                 if (_cfg.showBalance) ...[const SizedBox(height: 10), _balance(c)],
                                 const SizedBox(height: 12),
                                 VisitPanel(client: c, cfg: _cfg, active: active),
@@ -171,6 +174,53 @@ class _ClientPageState extends State<ClientPage> {
           },
         );
       },
+    );
+  }
+
+  /// Клиент, добавленный в приложении и ещё не принятый сервером.
+  Widget _syncBanner(Client c) {
+    final failed = c.syncState == 'failed';
+    final color = failed ? AppColors.danger : AppColors.warning;
+    return Card(
+      color: color.withValues(alpha: 0.07),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              failed ? '${context.tr('newClient.rejected')}: ${c.syncError ?? ''}' : context.tr('newClient.notSentHint'),
+              style: TextStyle(color: color),
+            ),
+            if (failed) ...[
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () async {
+                        await _repo.discard(c.id);
+                        if (mounted) Navigator.of(context).pop();
+                      },
+                      child: Text(context.tr('common.delete'), style: const TextStyle(color: AppColors.danger)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () async {
+                        await _repo.retry(c.id);
+                        if (mounted) context.read<SyncCubit>().sync();
+                      },
+                      child: Text(context.tr('doc.retry')),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 

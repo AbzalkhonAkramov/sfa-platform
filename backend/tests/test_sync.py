@@ -86,3 +86,47 @@ async def test_config_override_and_non_agent(client, admin):
     cfg = (await client.get("/api/sync/pull", headers=h)).json()["config"]["order"]
     assert cfg["min_sum"] == 50000 and cfg["comment_required"] is True
     assert (await client.get("/api/sync/config", headers=h)).status_code == 403
+
+
+async def test_mobile_new_client(client, admin):
+    import uuid as _uuid
+
+    w = await world(client, admin)
+    h = await agent_login(client, admin, w)
+    first = (await client.get(f"/api/clients/{w['c']['id']}", headers=admin)).json()
+    cid = str(_uuid.uuid4())
+    body = {
+        "id": cid,
+        "name": "Новая точка",
+        "territory_id": first["territory_id"],
+        "category_id": first["category_id"],
+        "phone": "+998000000000",
+        "lat": 41.3,
+        "lng": 69.2,
+        "weekdays": [2, 5, 5],
+    }
+    no_gps = {**body, "id": str(_uuid.uuid4()), "lat": None, "lng": None}
+    assert (await client.post("/api/sync/clients", headers=h, json=no_gps)).json()["detail"][
+        "code"
+    ] == "location_required"
+    r1 = await client.post("/api/sync/clients", headers=h, json=body)
+    r2 = await client.post("/api/sync/clients", headers=h, json=body)
+    assert r1.status_code == 201 and r2.status_code == 201
+    c = r1.json()
+    assert c["id"] == cid and c["status"] == "pending" and c["weekdays"] == [2, 5] and c["code"].startswith("C-")
+    assert r2.json()["code"] == c["code"]  # не дубль
+    # закреплён за агентом и приходит в pull
+    assert cid in [x["id"] for x in (await client.get("/api/sync/pull", headers=h)).json()["clients"]]
+    # заказ на неподтверждённого клиента уходит на одобрение
+    o = await client.post(
+        "/api/orders", headers=h, json={"client_id": cid, "lines": [{"product_id": w["p"]["id"], "qty": "1"}]}
+    )
+    assert o.json()["status"] == "pending_approval"
+    # чужой id
+    assert (await client.post("/api/sync/clients", headers=admin, json=body)).status_code in (403, 409)
+    # можно отключить в настройках приложения
+    await client.put("/api/sync/config", headers=admin, json={"config": {"client": {"can_create": False}}})
+    other = {**body, "id": str(_uuid.uuid4())}
+    assert (await client.post("/api/sync/clients", headers=h, json=other)).json()["detail"][
+        "code"
+    ] == "client_create_disabled"

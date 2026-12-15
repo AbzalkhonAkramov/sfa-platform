@@ -33,7 +33,13 @@ class SyncService {
   final ApiClient _api;
   final TokenStorage _tokens;
 
-  static const _paths = {'order': '/orders', 'payment': '/payments', 'visit': '/field/visits', 'photo': '/field/photos'};
+  static const _paths = {
+    'client': '/sync/clients',
+    'order': '/orders',
+    'payment': '/payments',
+    'visit': '/field/visits',
+    'photo': '/field/photos',
+  };
 
   Future<SyncResult> run() async {
     var sent = 0;
@@ -79,6 +85,10 @@ class SyncService {
           if (doc.kind == 'order') {
             await (_db.update(_db.orders)
               ..where((o) => o.id.equals(doc.id))).write(OrdersCompanion(status: const Value('failed'), error: Value(e.message)));
+          } else if (doc.kind == 'client') {
+            await (_db.update(_db.clients)..where(
+              (o) => o.id.equals(doc.id),
+            )).write(ClientsCompanion(syncState: const Value('failed'), syncError: Value(e.message)));
           } else if (doc.kind == 'visit') {
             await (_db.update(_db.visits)
               ..where((o) => o.id.equals(doc.id))).write(VisitsCompanion(status: const Value('failed'), error: Value(e.message)));
@@ -112,6 +122,18 @@ class SyncService {
 
   Future<void> _markSent(String kind, Map<String, dynamic> j) async {
     final id = j['id'] as String;
+    if (kind == 'client') {
+      // сервер присвоил код и статус «Ждёт проверки»
+      await (_db.update(_db.clients)..where((o) => o.id.equals(id))).write(
+        ClientsCompanion(
+          code: Value(j['code'] ?? ''),
+          status: Value(j['status'] ?? 'pending'),
+          syncState: const Value(null),
+          syncError: const Value(null),
+        ),
+      );
+      return;
+    }
     if (kind == 'visit') {
       await (_db.update(_db.visits)
         ..where((o) => o.id.equals(id))).write(const VisitsCompanion(status: Value('sent'), error: Value(null)));
@@ -169,7 +191,8 @@ DateTime _dt(Object? v) => DateTime.parse(v as String).toLocal();
 Future<void> applySnapshot(AppDatabase db, Map<String, dynamic> data) async {
   final keep = (await db.select(db.outbox).get()).map((o) => o.id).toSet();
   await db.transaction(() async {
-    await db.delete(db.clients).go();
+    // клиенты, добавленные в приложении и ещё не принятые сервером, остаются
+    await (db.delete(db.clients)..where((c) => c.id.isNotIn(keep))).go();
     await db.delete(db.products).go();
     await db.delete(db.warehouses).go();
     await db.delete(db.stockRows).go();
@@ -182,27 +205,28 @@ Future<void> applySnapshot(AppDatabase db, Map<String, dynamic> data) async {
     await db.batch((b) {
       b.insertAll(db.clients, [
         for (final c in (data['clients'] as List).cast<Map<String, dynamic>>())
-          ClientsCompanion.insert(
-            id: c['id'],
-            code: c['code'] ?? '',
-            name: c['name'],
-            legalName: Value(c['legal_name']),
-            contactName: Value(c['contact_name']),
-            phone: Value(c['phone']),
-            address: Value(c['address']),
-            landmark: Value(c['landmark']),
-            lat: Value(_dn(c['lat'])),
-            lng: Value(_dn(c['lng'])),
-            territoryId: Value(c['territory_id']),
-            categoryId: Value(c['category_id']),
-            priceTypeId: Value(c['price_type_id']),
-            creditLimit: Value(_d(c['credit_limit'])),
-            status: Value(c['status'] ?? 'active'),
-            weekdays: Value((c['weekdays'] as List? ?? []).join(',')),
-            balance: Value(_d(c['balance'])),
-            balancesJson: Value(jsonEncode(c['balances'] ?? [])),
-          ),
-      ]);
+          if (!keep.contains(c['id']))
+            ClientsCompanion.insert(
+              id: c['id'],
+              code: c['code'] ?? '',
+              name: c['name'],
+              legalName: Value(c['legal_name']),
+              contactName: Value(c['contact_name']),
+              phone: Value(c['phone']),
+              address: Value(c['address']),
+              landmark: Value(c['landmark']),
+              lat: Value(_dn(c['lat'])),
+              lng: Value(_dn(c['lng'])),
+              territoryId: Value(c['territory_id']),
+              categoryId: Value(c['category_id']),
+              priceTypeId: Value(c['price_type_id']),
+              creditLimit: Value(_d(c['credit_limit'])),
+              status: Value(c['status'] ?? 'active'),
+              weekdays: Value((c['weekdays'] as List? ?? []).join(',')),
+              balance: Value(_d(c['balance'])),
+              balancesJson: Value(jsonEncode(c['balances'] ?? [])),
+            ),
+      ], mode: InsertMode.insertOrReplace);
       var n = 0;
       b.insertAll(db.products, [
         for (final p in (data['products'] as List).cast<Map<String, dynamic>>())

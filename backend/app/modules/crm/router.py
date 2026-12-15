@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -104,6 +105,7 @@ class ClientOut(_ClientBase):
     assignments: list[Assignment]
     tag_ids: list[uuid.UUID]
     balance: Decimal = Field(Decimal(0), description="Баланс по журналу долгов (все направления); минус — долг")
+    created_at: datetime | None = None
 
 
 async def clients_out(session: AsyncSession, rows) -> list[ClientOut]:

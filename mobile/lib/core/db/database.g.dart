@@ -175,6 +175,24 @@ class $ClientsTable extends Clients with TableInfo<$ClientsTable, Client> {
     requiredDuringInsert: false,
     defaultValue: const Constant('[]'),
   );
+  static const VerificationMeta _syncStateMeta = const VerificationMeta('syncState');
+  @override
+  late final GeneratedColumn<String> syncState = GeneratedColumn<String>(
+    'sync_state',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _syncErrorMeta = const VerificationMeta('syncError');
+  @override
+  late final GeneratedColumn<String> syncError = GeneratedColumn<String>(
+    'sync_error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -195,6 +213,8 @@ class $ClientsTable extends Clients with TableInfo<$ClientsTable, Client> {
     weekdays,
     balance,
     balancesJson,
+    syncState,
+    syncError,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -265,6 +285,12 @@ class $ClientsTable extends Clients with TableInfo<$ClientsTable, Client> {
     if (data.containsKey('balances_json')) {
       context.handle(_balancesJsonMeta, balancesJson.isAcceptableOrUnknown(data['balances_json']!, _balancesJsonMeta));
     }
+    if (data.containsKey('sync_state')) {
+      context.handle(_syncStateMeta, syncState.isAcceptableOrUnknown(data['sync_state']!, _syncStateMeta));
+    }
+    if (data.containsKey('sync_error')) {
+      context.handle(_syncErrorMeta, syncError.isAcceptableOrUnknown(data['sync_error']!, _syncErrorMeta));
+    }
     return context;
   }
 
@@ -292,6 +318,8 @@ class $ClientsTable extends Clients with TableInfo<$ClientsTable, Client> {
       weekdays: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}weekdays'])!,
       balance: attachedDatabase.typeMapping.read(DriftSqlType.double, data['${effectivePrefix}balance'])!,
       balancesJson: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}balances_json'])!,
+      syncState: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}sync_state']),
+      syncError: attachedDatabase.typeMapping.read(DriftSqlType.string, data['${effectivePrefix}sync_error']),
     );
   }
 
@@ -326,6 +354,10 @@ class Client extends DataClass implements Insertable<Client> {
 
   /// JSON [{trade_direction_id, balance}]
   final String balancesJson;
+
+  /// Клиент, добавленный в приложении: outbox — ждёт отправки, failed — отклонён сервером; null — с сервера.
+  final String? syncState;
+  final String? syncError;
   const Client({
     required this.id,
     required this.code,
@@ -345,6 +377,8 @@ class Client extends DataClass implements Insertable<Client> {
     required this.weekdays,
     required this.balance,
     required this.balancesJson,
+    this.syncState,
+    this.syncError,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -387,6 +421,12 @@ class Client extends DataClass implements Insertable<Client> {
     map['weekdays'] = Variable<String>(weekdays);
     map['balance'] = Variable<double>(balance);
     map['balances_json'] = Variable<String>(balancesJson);
+    if (!nullToAbsent || syncState != null) {
+      map['sync_state'] = Variable<String>(syncState);
+    }
+    if (!nullToAbsent || syncError != null) {
+      map['sync_error'] = Variable<String>(syncError);
+    }
     return map;
   }
 
@@ -410,6 +450,8 @@ class Client extends DataClass implements Insertable<Client> {
       weekdays: Value(weekdays),
       balance: Value(balance),
       balancesJson: Value(balancesJson),
+      syncState: syncState == null && nullToAbsent ? const Value.absent() : Value(syncState),
+      syncError: syncError == null && nullToAbsent ? const Value.absent() : Value(syncError),
     );
   }
 
@@ -434,6 +476,8 @@ class Client extends DataClass implements Insertable<Client> {
       weekdays: serializer.fromJson<String>(json['weekdays']),
       balance: serializer.fromJson<double>(json['balance']),
       balancesJson: serializer.fromJson<String>(json['balancesJson']),
+      syncState: serializer.fromJson<String?>(json['syncState']),
+      syncError: serializer.fromJson<String?>(json['syncError']),
     );
   }
   @override
@@ -458,6 +502,8 @@ class Client extends DataClass implements Insertable<Client> {
       'weekdays': serializer.toJson<String>(weekdays),
       'balance': serializer.toJson<double>(balance),
       'balancesJson': serializer.toJson<String>(balancesJson),
+      'syncState': serializer.toJson<String?>(syncState),
+      'syncError': serializer.toJson<String?>(syncError),
     };
   }
 
@@ -480,6 +526,8 @@ class Client extends DataClass implements Insertable<Client> {
     String? weekdays,
     double? balance,
     String? balancesJson,
+    Value<String?> syncState = const Value.absent(),
+    Value<String?> syncError = const Value.absent(),
   }) => Client(
     id: id ?? this.id,
     code: code ?? this.code,
@@ -499,6 +547,8 @@ class Client extends DataClass implements Insertable<Client> {
     weekdays: weekdays ?? this.weekdays,
     balance: balance ?? this.balance,
     balancesJson: balancesJson ?? this.balancesJson,
+    syncState: syncState.present ? syncState.value : this.syncState,
+    syncError: syncError.present ? syncError.value : this.syncError,
   );
   Client copyWithCompanion(ClientsCompanion data) {
     return Client(
@@ -520,6 +570,8 @@ class Client extends DataClass implements Insertable<Client> {
       weekdays: data.weekdays.present ? data.weekdays.value : this.weekdays,
       balance: data.balance.present ? data.balance.value : this.balance,
       balancesJson: data.balancesJson.present ? data.balancesJson.value : this.balancesJson,
+      syncState: data.syncState.present ? data.syncState.value : this.syncState,
+      syncError: data.syncError.present ? data.syncError.value : this.syncError,
     );
   }
 
@@ -543,7 +595,9 @@ class Client extends DataClass implements Insertable<Client> {
           ..write('status: $status, ')
           ..write('weekdays: $weekdays, ')
           ..write('balance: $balance, ')
-          ..write('balancesJson: $balancesJson')
+          ..write('balancesJson: $balancesJson, ')
+          ..write('syncState: $syncState, ')
+          ..write('syncError: $syncError')
           ..write(')'))
         .toString();
   }
@@ -568,6 +622,8 @@ class Client extends DataClass implements Insertable<Client> {
     weekdays,
     balance,
     balancesJson,
+    syncState,
+    syncError,
   );
   @override
   bool operator ==(Object other) =>
@@ -590,7 +646,9 @@ class Client extends DataClass implements Insertable<Client> {
           other.status == this.status &&
           other.weekdays == this.weekdays &&
           other.balance == this.balance &&
-          other.balancesJson == this.balancesJson);
+          other.balancesJson == this.balancesJson &&
+          other.syncState == this.syncState &&
+          other.syncError == this.syncError);
 }
 
 class ClientsCompanion extends UpdateCompanion<Client> {
@@ -612,6 +670,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
   final Value<String> weekdays;
   final Value<double> balance;
   final Value<String> balancesJson;
+  final Value<String?> syncState;
+  final Value<String?> syncError;
   final Value<int> rowid;
   const ClientsCompanion({
     this.id = const Value.absent(),
@@ -632,6 +692,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
     this.weekdays = const Value.absent(),
     this.balance = const Value.absent(),
     this.balancesJson = const Value.absent(),
+    this.syncState = const Value.absent(),
+    this.syncError = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ClientsCompanion.insert({
@@ -653,6 +715,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
     this.weekdays = const Value.absent(),
     this.balance = const Value.absent(),
     this.balancesJson = const Value.absent(),
+    this.syncState = const Value.absent(),
+    this.syncError = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        code = Value(code),
@@ -676,6 +740,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
     Expression<String>? weekdays,
     Expression<double>? balance,
     Expression<String>? balancesJson,
+    Expression<String>? syncState,
+    Expression<String>? syncError,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -697,6 +763,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
       if (weekdays != null) 'weekdays': weekdays,
       if (balance != null) 'balance': balance,
       if (balancesJson != null) 'balances_json': balancesJson,
+      if (syncState != null) 'sync_state': syncState,
+      if (syncError != null) 'sync_error': syncError,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -720,6 +788,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
     Value<String>? weekdays,
     Value<double>? balance,
     Value<String>? balancesJson,
+    Value<String?>? syncState,
+    Value<String?>? syncError,
     Value<int>? rowid,
   }) {
     return ClientsCompanion(
@@ -741,6 +811,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
       weekdays: weekdays ?? this.weekdays,
       balance: balance ?? this.balance,
       balancesJson: balancesJson ?? this.balancesJson,
+      syncState: syncState ?? this.syncState,
+      syncError: syncError ?? this.syncError,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -802,6 +874,12 @@ class ClientsCompanion extends UpdateCompanion<Client> {
     if (balancesJson.present) {
       map['balances_json'] = Variable<String>(balancesJson.value);
     }
+    if (syncState.present) {
+      map['sync_state'] = Variable<String>(syncState.value);
+    }
+    if (syncError.present) {
+      map['sync_error'] = Variable<String>(syncError.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -829,6 +907,8 @@ class ClientsCompanion extends UpdateCompanion<Client> {
           ..write('weekdays: $weekdays, ')
           ..write('balance: $balance, ')
           ..write('balancesJson: $balancesJson, ')
+          ..write('syncState: $syncState, ')
+          ..write('syncError: $syncError, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4776,7 +4856,7 @@ class $OutboxTable extends Outbox with TableInfo<$OutboxTable, OutboxData> {
 class OutboxData extends DataClass implements Insertable<OutboxData> {
   final String id;
 
-  /// order | payment | visit | photo
+  /// client | order | payment | visit | photo
   final String kind;
   final String payload;
   final DateTime createdAt;
@@ -5236,6 +5316,8 @@ typedef $$ClientsTableCreateCompanionBuilder =
       Value<String> weekdays,
       Value<double> balance,
       Value<String> balancesJson,
+      Value<String?> syncState,
+      Value<String?> syncError,
       Value<int> rowid,
     });
 typedef $$ClientsTableUpdateCompanionBuilder =
@@ -5258,6 +5340,8 @@ typedef $$ClientsTableUpdateCompanionBuilder =
       Value<String> weekdays,
       Value<double> balance,
       Value<String> balancesJson,
+      Value<String?> syncState,
+      Value<String?> syncError,
       Value<int> rowid,
     });
 
@@ -5310,6 +5394,10 @@ class $$ClientsTableFilterComposer extends Composer<_$AppDatabase, $ClientsTable
 
   ColumnFilters<String> get balancesJson =>
       $composableBuilder(column: $table.balancesJson, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncState => $composableBuilder(column: $table.syncState, builder: (column) => ColumnFilters(column));
+
+  ColumnFilters<String> get syncError => $composableBuilder(column: $table.syncError, builder: (column) => ColumnFilters(column));
 }
 
 class $$ClientsTableOrderingComposer extends Composer<_$AppDatabase, $ClientsTable> {
@@ -5364,6 +5452,12 @@ class $$ClientsTableOrderingComposer extends Composer<_$AppDatabase, $ClientsTab
 
   ColumnOrderings<String> get balancesJson =>
       $composableBuilder(column: $table.balancesJson, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncState =>
+      $composableBuilder(column: $table.syncState, builder: (column) => ColumnOrderings(column));
+
+  ColumnOrderings<String> get syncError =>
+      $composableBuilder(column: $table.syncError, builder: (column) => ColumnOrderings(column));
 }
 
 class $$ClientsTableAnnotationComposer extends Composer<_$AppDatabase, $ClientsTable> {
@@ -5409,6 +5503,10 @@ class $$ClientsTableAnnotationComposer extends Composer<_$AppDatabase, $ClientsT
   GeneratedColumn<double> get balance => $composableBuilder(column: $table.balance, builder: (column) => column);
 
   GeneratedColumn<String> get balancesJson => $composableBuilder(column: $table.balancesJson, builder: (column) => column);
+
+  GeneratedColumn<String> get syncState => $composableBuilder(column: $table.syncState, builder: (column) => column);
+
+  GeneratedColumn<String> get syncError => $composableBuilder(column: $table.syncError, builder: (column) => column);
 }
 
 class $$ClientsTableTableManager
@@ -5454,6 +5552,8 @@ class $$ClientsTableTableManager
                 Value<String> weekdays = const Value.absent(),
                 Value<double> balance = const Value.absent(),
                 Value<String> balancesJson = const Value.absent(),
+                Value<String?> syncState = const Value.absent(),
+                Value<String?> syncError = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ClientsCompanion(
                 id: id,
@@ -5474,6 +5574,8 @@ class $$ClientsTableTableManager
                 weekdays: weekdays,
                 balance: balance,
                 balancesJson: balancesJson,
+                syncState: syncState,
+                syncError: syncError,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5496,6 +5598,8 @@ class $$ClientsTableTableManager
                 Value<String> weekdays = const Value.absent(),
                 Value<double> balance = const Value.absent(),
                 Value<String> balancesJson = const Value.absent(),
+                Value<String?> syncState = const Value.absent(),
+                Value<String?> syncError = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ClientsCompanion.insert(
                 id: id,
@@ -5516,6 +5620,8 @@ class $$ClientsTableTableManager
                 weekdays: weekdays,
                 balance: balance,
                 balancesJson: balancesJson,
+                syncState: syncState,
+                syncError: syncError,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0.map((e) => (e.readTable(table), BaseReferences(db, table, e))).toList(),

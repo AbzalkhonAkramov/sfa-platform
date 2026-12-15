@@ -101,6 +101,7 @@ class FakeApi extends ApiClient {
     if (failWith != null) throw failWith!;
     final body = data as Map<String, dynamic>;
     posted.add('$path ${body['id']}');
+    if (path == '/sync/clients') return {...body, 'code': 'C-00077', 'status': 'pending'};
     return {
       'id': body['id'],
       'number': path == '/orders' ? 'ORD-1' : 'PAY-1',
@@ -285,5 +286,49 @@ void main() {
     await repo.cancelVisit(v.id);
     expect(await repo.activeVisit(), isNull);
     expect(await db.select(db.outbox).get(), isEmpty);
+  });
+
+  test('new client: local first, survives pull, sent before its order, gets server code', () async {
+    final c = await repo.createClient(
+      name: 'Новая точка',
+      territoryId: 't1',
+      categoryId: 'cc1',
+      phone: '+998 00 000 00 00',
+      fix: const Fix(41.31, 69.28, 8),
+      weekdays: [3, 1, 3],
+    );
+    expect(c.weekdays, '1,3');
+    expect(c.syncState, 'outbox');
+    expect(await repo.similarClients('новая точка', ''), hasLength(1));
+    final p = (await repo.productsById())['p1']!;
+    await repo.createOrder(
+      kind: 'sale',
+      client: c,
+      lines: [DraftLine(product: p, qty: 1, price: 1000)],
+      priceTypeId: 'pt',
+      warehouseId: 'w1',
+    );
+
+    await applySnapshot(db, snapshot()); // сервер о клиенте ещё не знает — локальный остаётся
+    expect((await repo.client(c.id))?.name, 'Новая точка');
+
+    final r = await sync.push();
+    expect(r.$1, 2);
+    expect(api.posted.first, '/sync/clients ${c.id}'); // клиент раньше заказа
+    final sent = (await repo.client(c.id))!;
+    expect(sent.code, 'C-00077');
+    expect(sent.syncState, isNull);
+    expect(sent.status, 'pending');
+    expect(await repo.watchLocalClients().first, isEmpty);
+  });
+
+  test('rejected new client can be discarded', () async {
+    final c = await repo.createClient(name: 'Тест', territoryId: 't1', categoryId: 'cc1');
+    api.failWith = const ApiException('Нужны координаты точки', statusCode: 422, code: 'location_required');
+    await sync.push();
+    expect((await repo.client(c.id))!.syncState, 'failed');
+    expect((await repo.client(c.id))!.syncError, 'Нужны координаты точки');
+    await repo.discard(c.id);
+    expect(await repo.client(c.id), isNull);
   });
 }
