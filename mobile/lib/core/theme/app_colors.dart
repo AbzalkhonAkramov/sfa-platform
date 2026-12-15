@@ -42,9 +42,9 @@ abstract final class AppColors {
   }
 
   static Color paymentStatus(String s) => switch (s) {
-        'confirmed' => success,
-        'rejected' || 'cancelled' => neutral,
-        'failed' => danger,
-        _ => warning,
-      };
+    'confirmed' => success,
+    'rejected' || 'cancelled' => neutral,
+    'failed' => danger,
+    _ => warning,
+  };
 }

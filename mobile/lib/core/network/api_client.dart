@@ -8,14 +8,14 @@ import 'api_exception.dart';
 /// и повторяет запрос; ошибки приводит к [ApiException].
 class ApiClient {
   ApiClient(this._tokens)
-      : _dio = Dio(
-          BaseOptions(
-            baseUrl: AppConfig.baseUrl,
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 60),
-            headers: {'X-Client': 'mobile'},
-          ),
-        ) {
+    : _dio = Dio(
+        BaseOptions(
+          baseUrl: AppConfig.baseUrl,
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(seconds: 60),
+          headers: {'X-Client': 'mobile'},
+        ),
+      ) {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
@@ -25,9 +25,7 @@ class ApiClient {
         },
         onError: (e, handler) async {
           final req = e.requestOptions;
-          final retriable = e.response?.statusCode == 401 &&
-              req.extra['retried'] != true &&
-              !req.path.startsWith('/auth/');
+          final retriable = e.response?.statusCode == 401 && req.extra['retried'] != true && !req.path.startsWith('/auth/');
           if (retriable && await _refresh()) {
             req.extra['retried'] = true;
             req.headers['Authorization'] = 'Bearer ${await _tokens.read()}';
@@ -71,10 +69,12 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) =>
-      _wrap(() => _dio.get(path, queryParameters: query));
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) => _wrap(() => _dio.get(path, queryParameters: query));
 
   Future<dynamic> post(String path, {Object? data}) => _wrap(() => _dio.post(path, data: data));
+
+  Future<dynamic> postMultipart(String path, FormData data) =>
+      _wrap(() => _dio.post(path, data: data, options: Options(sendTimeout: const Duration(minutes: 2))));
 
   Future<dynamic> patch(String path, {Object? data}) => _wrap(() => _dio.patch(path, data: data));
 

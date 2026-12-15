@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     func,
 )
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base, Timestamps, UUIDPk
@@ -75,6 +76,8 @@ class SalesOrder(UUIDPk, Timestamps, Base):
     base_order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.sales_order.id", ondelete="SET NULL"))
     trip_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey(f"{SCHEMA}.trip.id", ondelete="SET NULL"), index=True)
     trip_seq: Mapped[int | None] = mapped_column(Integer)
+    # визит, во время которого создан заказ (UUID с устройства; без FK — визит может прийти позже заказа)
+    visit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)
     ordered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     ship_date: Mapped[date | None] = mapped_column(Date)
     payment_due: Mapped[date | None] = mapped_column(Date)

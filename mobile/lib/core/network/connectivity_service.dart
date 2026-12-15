@@ -6,12 +6,10 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 class ConnectivityService {
   final Connectivity _c = Connectivity();
 
-  static bool _isOnline(List<ConnectivityResult> r) =>
-      r.any((e) => e != ConnectivityResult.none);
+  static bool _isOnline(List<ConnectivityResult> r) => r.any((e) => e != ConnectivityResult.none);
 
   Future<bool> isOnline() async => _isOnline(await _c.checkConnectivity());
 
   /// Emits true when a connection appears, false when it drops.
-  Stream<bool> get onStatusChange =>
-      _c.onConnectivityChanged.map(_isOnline).distinct();
+  Stream<bool> get onStatusChange => _c.onConnectivityChanged.map(_isOnline).distinct();
 }

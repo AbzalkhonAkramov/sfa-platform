@@ -109,6 +109,47 @@ class Orders extends Table {
   TextColumn get linesJson => text()();
   TextColumn get violations => text().withDefault(const Constant(''))();
   TextColumn get error => text().nullable()();
+  TextColumn get visitId => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Визиты: идущий (active), ждущий отправки (outbox), отправленный (sent), отклонённый (failed).
+class Visits extends Table {
+  TextColumn get id => text()();
+  TextColumn get clientId => text()();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get endedAt => dateTime().nullable()();
+  RealColumn get startLat => real().nullable()();
+  RealColumn get startLng => real().nullable()();
+  RealColumn get endLat => real().nullable()();
+  RealColumn get endLng => real().nullable()();
+  IntColumn get accuracyM => integer().nullable()();
+
+  /// Расстояние до точки клиента при начале визита (если известны обе координаты).
+  IntColumn get distanceM => integer().nullable()();
+  TextColumn get rejectReasonId => text().nullable()();
+  TextColumn get comment => text().nullable()();
+  TextColumn get status => text()();
+  TextColumn get error => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Фото фотоотчёта. Файл лежит в папке приложения до успешной отправки.
+class Photos extends Table {
+  TextColumn get id => text()();
+  TextColumn get clientId => text()();
+  TextColumn get visitId => text().nullable()();
+  TextColumn get categoryId => text().nullable()();
+  DateTimeColumn get takenAt => dateTime()();
+  RealColumn get lat => real().nullable()();
+  RealColumn get lng => real().nullable()();
+  TextColumn get localPath => text().nullable()();
+  TextColumn get status => text()();
+  TextColumn get error => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -130,11 +171,11 @@ class Payments extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// Очередь документов на отправку. id = UUID документа (он же id на сервере — повтор безопасен).
+/// Очередь документов на отправку (order | payment | visit | photo). id = UUID документа (он же id на сервере — повтор безопасен).
 class Outbox extends Table {
   TextColumn get id => text()();
 
-  /// order | payment
+  /// order | payment | visit | photo
   TextColumn get kind => text()();
   TextColumn get payload => text()();
   DateTimeColumn get createdAt => dateTime()();
@@ -156,25 +197,35 @@ class Meta extends Table {
   Set<Column> get primaryKey => {key};
 }
 
-@DriftDatabase(tables: [Clients, Products, Warehouses, StockRows, Refs, Orders, Payments, Outbox, Meta])
+@DriftDatabase(tables: [Clients, Products, Warehouses, StockRows, Refs, Orders, Visits, Photos, Payments, Outbox, Meta])
 class AppDatabase extends _$AppDatabase {
   AppDatabase() : super(driftDatabase(name: 'agentify'));
 
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
-  Future<String?> getMeta(String key) async =>
-      (await (select(meta)..where((m) => m.key.equals(key))).getSingleOrNull())?.value;
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(orders, orders.visitId);
+        await m.createTable(visits);
+        await m.createTable(photos);
+      }
+    },
+  );
+
+  Future<String?> getMeta(String key) async => (await (select(meta)..where((m) => m.key.equals(key))).getSingleOrNull())?.value;
 
   Future<void> setMeta(String key, String value) =>
       into(meta).insertOnConflictUpdate(MetaCompanion.insert(key: key, value: value));
 
   /// Всё стереть (выход из аккаунта).
   Future<void> wipe() => transaction(() async {
-        for (final t in allTables) {
-          await delete(t).go();
-        }
-      });
+    for (final t in allTables) {
+      await delete(t).go();
+    }
+  });
 }

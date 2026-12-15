@@ -16,9 +16,7 @@ class LanguageSwitcher extends StatelessWidget {
       tooltip: 'Language',
       initialValue: current,
       onSelected: (lang) => context.read<LocaleCubit>().setLang(lang),
-      itemBuilder: (_) => AppLang.values
-          .map((l) => PopupMenuItem(value: l, child: Text(langLabels[l]!)))
-          .toList(),
+      itemBuilder: (_) => AppLang.values.map((l) => PopupMenuItem(value: l, child: Text(langLabels[l]!))).toList(),
     );
   }
 }

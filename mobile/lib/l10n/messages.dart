@@ -8,15 +8,10 @@ import 'package:flutter/services.dart' show rootBundle;
 /// Языки: русский (по умолчанию) и узбекский (латиница).
 enum AppLang { ru, uz }
 
-const Map<AppLang, String> langLabels = {
-  AppLang.ru: 'Русский',
-  AppLang.uz: "O‘zbekcha",
-};
+const Map<AppLang, String> langLabels = {AppLang.ru: 'Русский', AppLang.uz: "O‘zbekcha"};
 
 /// In-memory catalog, filled by [loadMessages]. Empty until then.
-final Map<AppLang, Map<String, String>> messages = {
-  for (final lang in AppLang.values) lang: <String, String>{},
-};
+final Map<AppLang, Map<String, String>> messages = {for (final lang in AppLang.values) lang: <String, String>{}};
 
 /// Reads every language's JSON asset into [messages]. Call once before
 /// `runApp` (see main.dart). Safe to call again to reload.

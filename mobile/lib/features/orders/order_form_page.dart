@@ -14,10 +14,13 @@ import '../../l10n/l10n_ext.dart';
 /// Новый заказ (sale) или возврат с полки (shelf_return). Работает без сети: сохраняется на устройстве
 /// и уходит на сервер при синхронизации.
 class OrderFormPage extends StatefulWidget {
-  const OrderFormPage({super.key, required this.client, required this.kind});
+  const OrderFormPage({super.key, required this.client, required this.kind, this.visitId});
 
   final Client client;
   final String kind;
+
+  /// Идущий визит к этому клиенту — заказ привязывается к нему.
+  final String? visitId;
 
   @override
   State<OrderFormPage> createState() => _OrderFormPageState();
@@ -93,22 +96,23 @@ class _OrderFormPageState extends State<OrderFormPage> {
     final ctl = TextEditingController(text: _lines[it.product.id] == null ? '' : qty(_lines[it.product.id]!.qty));
     final res = await showDialog<double>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(it.product.name),
-        content: TextField(
-          controller: ctl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(
-            labelText: ctx.tr('order.qtyPcs'),
-            helperText: it.product.pcsInBlock > 1 ? ctx.tr('order.inBlock', {'n': it.product.pcsInBlock}) : null,
+      builder:
+          (ctx) => AlertDialog(
+            title: Text(it.product.name),
+            content: TextField(
+              controller: ctl,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: ctx.tr('order.qtyPcs'),
+                helperText: it.product.pcsInBlock > 1 ? ctx.tr('order.inBlock', {'n': it.product.pcsInBlock}) : null,
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('common.cancel'))),
+              FilledButton(onPressed: () => Navigator.pop(ctx, parseNum(ctl.text) ?? 0), child: Text(ctx.tr('common.ok'))),
+            ],
           ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(ctx.tr('common.cancel'))),
-          FilledButton(onPressed: () => Navigator.pop(ctx, parseNum(ctl.text) ?? 0), child: Text(ctx.tr('common.ok'))),
-        ],
-      ),
     );
     if (res != null) _setQty(it, res);
   }
@@ -131,19 +135,23 @@ class _OrderFormPageState extends State<OrderFormPage> {
 
   Future<void> _review() async {
     if (_lines.isEmpty) return;
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => _ReviewPage(
-        client: widget.client,
-        kind: widget.kind,
-        lines: _lines.values.toList(),
-        items: {for (final it in _items!) it.product.id: it},
-        cfg: _cfg,
-        warehouseId: _sale ? _warehouseId : null,
-        priceTypeId: _priceTypeId,
-        reasonId: _reasonId,
-        reasons: _reasons,
+    final saved = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder:
+            (_) => _ReviewPage(
+              client: widget.client,
+              kind: widget.kind,
+              lines: _lines.values.toList(),
+              items: {for (final it in _items!) it.product.id: it},
+              cfg: _cfg,
+              warehouseId: _sale ? _warehouseId : null,
+              priceTypeId: _priceTypeId,
+              reasonId: _reasonId,
+              reasons: _reasons,
+              visitId: widget.visitId,
+            ),
       ),
-    ));
+    );
     if (saved == true && mounted) Navigator.of(context).pop();
   }
 
@@ -161,112 +169,127 @@ class _OrderFormPageState extends State<OrderFormPage> {
           ],
         ),
       ),
-      body: _items == null
-          ? const LoadingView()
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      if (_sale && _warehouses.length > 1)
-                        _Picker(
-                          icon: Icons.warehouse_outlined,
-                          value: _warehouseId,
-                          options: {for (final w in _warehouses) w.id: w.name},
-                          onChanged: (v) {
-                            setState(() => _warehouseId = v);
-                            _load();
-                          },
-                        ),
-                      if (_sale && _priceTypes.length > 1 && _cfg.allowManualPriceType)
-                        _Picker(
-                          icon: Icons.sell_outlined,
-                          value: _priceTypeId,
-                          options: {for (final p in _priceTypes) p.id: p.name},
-                          onChanged: (v) {
-                            setState(() => _priceTypeId = v);
-                            _load();
-                          },
-                        ),
-                      if (!_sale)
-                        _Picker(
-                          icon: Icons.report_problem_outlined,
-                          hint: context.tr('order.reason'),
-                          value: _reasonId,
-                          options: {for (final r in _reasons) r.id: r.name},
-                          onChanged: (v) => setState(() => _reasonId = v),
-                        ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  child: TextField(
-                    decoration: InputDecoration(hintText: context.tr('order.search'), prefixIcon: const Icon(Icons.search), isDense: true),
-                    onChanged: (v) => setState(() => _q = v.trim()),
-                  ),
-                ),
-                if (cats.length > 1)
-                  SizedBox(
-                    height: 44,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      body:
+          _items == null
+              ? const LoadingView()
+              : Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
-                        ChoiceChip(label: Text(context.tr('route.all')), selected: _category == null, onSelected: (_) => setState(() => _category = null)),
-                        for (final c in cats) ...[
-                          const SizedBox(width: 6),
-                          ChoiceChip(label: Text(_categories[c] ?? '—'), selected: _category == c, onSelected: (_) => setState(() => _category = c)),
-                        ],
+                        if (_sale && _warehouses.length > 1)
+                          _Picker(
+                            icon: Icons.warehouse_outlined,
+                            value: _warehouseId,
+                            options: {for (final w in _warehouses) w.id: w.name},
+                            onChanged: (v) {
+                              setState(() => _warehouseId = v);
+                              _load();
+                            },
+                          ),
+                        if (_sale && _priceTypes.length > 1 && _cfg.allowManualPriceType)
+                          _Picker(
+                            icon: Icons.sell_outlined,
+                            value: _priceTypeId,
+                            options: {for (final p in _priceTypes) p.id: p.name},
+                            onChanged: (v) {
+                              setState(() => _priceTypeId = v);
+                              _load();
+                            },
+                          ),
+                        if (!_sale)
+                          _Picker(
+                            icon: Icons.report_problem_outlined,
+                            hint: context.tr('order.reason'),
+                            value: _reasonId,
+                            options: {for (final r in _reasons) r.id: r.name},
+                            onChanged: (v) => setState(() => _reasonId = v),
+                          ),
                       ],
                     ),
                   ),
-                if (_sale && _priceTypeId == null)
                   Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text(context.tr('order.noPriceType'), style: const TextStyle(color: AppColors.danger)),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                    child: TextField(
+                      decoration: InputDecoration(
+                        hintText: context.tr('order.search'),
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                      ),
+                      onChanged: (v) => setState(() => _q = v.trim()),
+                    ),
                   ),
-                Expanded(
-                  child: _visible.isEmpty
-                      ? EmptyView(message: context.tr('order.noProducts'))
-                      : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(12, 4, 12, 100),
-                          itemCount: _visible.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 6),
-                          itemBuilder: (context, i) {
-                            final it = _visible[i];
-                            return _ProductRow(
-                              item: it,
-                              line: _lines[it.product.id],
-                              showStock: showStock && _sale,
-                              showPrice: _sale,
-                              onQty: (q) => _setQty(it, q),
-                              onTapQty: () => _editQty(it),
-                            );
-                          },
-                        ),
-                ),
-              ],
-            ),
-      bottomNavigationBar: _lines.isEmpty
-          ? null
-          : SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                  onPressed: (!_sale && _reasonId == null) ? null : _review,
-                  child: Text(
-                    !_sale && _reasonId == null
-                        ? context.tr('order.chooseReason')
-                        : '${context.tr('order.next')} · ${_lines.length} ${context.tr('order.items')}${_sale ? ' · ${sum(_total)}' : ''}',
+                  if (cats.length > 1)
+                    SizedBox(
+                      height: 44,
+                      child: ListView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        children: [
+                          ChoiceChip(
+                            label: Text(context.tr('route.all')),
+                            selected: _category == null,
+                            onSelected: (_) => setState(() => _category = null),
+                          ),
+                          for (final c in cats) ...[
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              label: Text(_categories[c] ?? '—'),
+                              selected: _category == c,
+                              onSelected: (_) => setState(() => _category = c),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  if (_sale && _priceTypeId == null)
+                    Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(context.tr('order.noPriceType'), style: const TextStyle(color: AppColors.danger)),
+                    ),
+                  Expanded(
+                    child:
+                        _visible.isEmpty
+                            ? EmptyView(message: context.tr('order.noProducts'))
+                            : ListView.separated(
+                              padding: const EdgeInsets.fromLTRB(12, 4, 12, 100),
+                              itemCount: _visible.length,
+                              separatorBuilder: (_, _) => const SizedBox(height: 6),
+                              itemBuilder: (context, i) {
+                                final it = _visible[i];
+                                return _ProductRow(
+                                  item: it,
+                                  line: _lines[it.product.id],
+                                  showStock: showStock && _sale,
+                                  showPrice: _sale,
+                                  onQty: (q) => _setQty(it, q),
+                                  onTapQty: () => _editQty(it),
+                                );
+                              },
+                            ),
+                  ),
+                ],
+              ),
+      bottomNavigationBar:
+          _lines.isEmpty
+              ? null
+              : SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+                    onPressed: (!_sale && _reasonId == null) ? null : _review,
+                    child: Text(
+                      !_sale && _reasonId == null
+                          ? context.tr('order.chooseReason')
+                          : '${context.tr('order.next')} · ${_lines.length} ${context.tr('order.items')}${_sale ? ' · ${sum(_total)}' : ''}',
+                    ),
                   ),
                 ),
               ),
-            ),
     );
   }
 }
@@ -284,7 +307,11 @@ class _Picker extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      decoration: BoxDecoration(border: Border.all(color: AppColors.line), borderRadius: BorderRadius.circular(10), color: Colors.white),
+      decoration: BoxDecoration(
+        border: Border.all(color: AppColors.line),
+        borderRadius: BorderRadius.circular(10),
+        color: Colors.white,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -344,9 +371,15 @@ class _ProductRow extends StatelessWidget {
                     children: [
                       if (showPrice && item.price != null) Text(sum(item.price!), style: const TextStyle(color: AppColors.brand)),
                       if (showStock && avail != null)
-                        Text('${context.tr('order.stock')}: ${qty(avail)}',
-                            style: TextStyle(color: avail <= 0 || over ? AppColors.danger : AppColors.neutral, fontSize: 12.5)),
-                      if (block > 1) Text(context.tr('order.inBlock', {'n': block}), style: const TextStyle(color: AppColors.neutral, fontSize: 12.5)),
+                        Text(
+                          '${context.tr('order.stock')}: ${qty(avail)}',
+                          style: TextStyle(color: avail <= 0 || over ? AppColors.danger : AppColors.neutral, fontSize: 12.5),
+                        ),
+                      if (block > 1)
+                        Text(
+                          context.tr('order.inBlock', {'n': block}),
+                          style: const TextStyle(color: AppColors.neutral, fontSize: 12.5),
+                        ),
                     ],
                   ),
                 ],
@@ -360,7 +393,10 @@ class _ProductRow extends StatelessWidget {
                   constraints: const BoxConstraints(minWidth: 40),
                   padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
                   alignment: Alignment.center,
-                  child: Text(qty(q), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: over ? AppColors.danger : null)),
+                  child: Text(
+                    qty(q),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: over ? AppColors.danger : null),
+                  ),
                 ),
               ),
             IconButton(onPressed: () => onQty(q + 1), icon: const Icon(Icons.add_circle, color: AppColors.brand)),
@@ -389,6 +425,7 @@ class _ReviewPage extends StatefulWidget {
     required this.priceTypeId,
     required this.reasonId,
     required this.reasons,
+    this.visitId,
   });
 
   final Client client;
@@ -400,6 +437,7 @@ class _ReviewPage extends StatefulWidget {
   final String? priceTypeId;
   final String? reasonId;
   final List<Ref> reasons;
+  final String? visitId;
 
   @override
   State<_ReviewPage> createState() => _ReviewPageState();
@@ -453,6 +491,7 @@ class _ReviewPageState extends State<_ReviewPage> {
       returnReasonId: widget.reasonId,
       shipDate: _shipDate,
       comment: _comment.text,
+      visitId: widget.visitId,
     );
     if (!mounted) return;
     context.read<SyncCubit>().pushNow();
@@ -502,7 +541,10 @@ class _ReviewPageState extends State<_ReviewPage> {
                 leading: const Icon(Icons.local_shipping_outlined),
                 title: Text(context.tr('order.shipDate')),
                 subtitle: Text(_shipDate == null ? context.tr('order.shipDateAuto') : date(_shipDate!)),
-                trailing: _shipDate == null ? null : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _shipDate = null)),
+                trailing:
+                    _shipDate == null
+                        ? null
+                        : IconButton(icon: const Icon(Icons.close), onPressed: () => setState(() => _shipDate = null)),
                 onTap: () async {
                   final now = DateTime.now();
                   final d = await showDatePicker(
@@ -541,10 +583,7 @@ class _ReviewPageState extends State<_ReviewPage> {
               child: Text(context.tr('order.warnApproval'), style: const TextStyle(color: AppColors.neutral, fontSize: 12.5)),
             ),
           if (error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(error, style: const TextStyle(color: AppColors.danger)),
-            ),
+            Padding(padding: const EdgeInsets.only(top: 10), child: Text(error, style: const TextStyle(color: AppColors.danger))),
         ],
       ),
       bottomNavigationBar: SafeArea(

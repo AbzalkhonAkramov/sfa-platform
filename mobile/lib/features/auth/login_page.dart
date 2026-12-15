@@ -81,22 +81,26 @@ class _LoginPageState extends State<LoginPage> {
                               child: Container(
                                 width: 76,
                                 height: 76,
-                                decoration: BoxDecoration(
-                                  color: AppColors.brand,
-                                  borderRadius: BorderRadius.circular(22),
-                                ),
+                                decoration: BoxDecoration(color: AppColors.brand, borderRadius: BorderRadius.circular(22)),
                                 alignment: Alignment.center,
-                                child: const Text('A',
-                                    style: TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800)),
+                                child: const Text(
+                                  'A',
+                                  style: TextStyle(color: Colors.white, fontSize: 40, fontWeight: FontWeight.w800),
+                                ),
                               ),
                             ),
                             const SizedBox(height: 16),
-                            Text('Agentify',
-                                textAlign: TextAlign.center,
-                                style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold)),
+                            Text(
+                              'Agentify',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
+                            ),
                             const SizedBox(height: 4),
-                            Text(context.tr(change ? 'login.changeTitle' : 'login.subtitle'),
-                                textAlign: TextAlign.center, style: const TextStyle(color: AppColors.neutral)),
+                            Text(
+                              context.tr(change ? 'login.changeTitle' : 'login.subtitle'),
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: AppColors.neutral),
+                            ),
                             const SizedBox(height: 24),
                             Card(
                               child: Padding(
@@ -110,7 +114,9 @@ class _LoginPageState extends State<LoginPage> {
                                         autocorrect: false,
                                         textInputAction: TextInputAction.next,
                                         decoration: InputDecoration(
-                                            labelText: context.tr('login.login'), prefixIcon: const Icon(Icons.person_outline)),
+                                          labelText: context.tr('login.login'),
+                                          prefixIcon: const Icon(Icons.person_outline),
+                                        ),
                                         validator: (v) => (v == null || v.trim().isEmpty) ? context.tr('common.required') : null,
                                       ),
                                       const SizedBox(height: 14),
@@ -135,9 +141,10 @@ class _LoginPageState extends State<LoginPage> {
                                         controller: _next,
                                         obscureText: _hide,
                                         decoration: InputDecoration(
-                                            labelText: context.tr('login.newPassword'),
-                                            helperText: context.tr('login.passwordRule'),
-                                            prefixIcon: const Icon(Icons.key_outlined)),
+                                          labelText: context.tr('login.newPassword'),
+                                          helperText: context.tr('login.passwordRule'),
+                                          prefixIcon: const Icon(Icons.key_outlined),
+                                        ),
                                         validator: (v) => (v == null || v.length < 8) ? context.tr('login.passwordRule') : null,
                                       ),
                                       const SizedBox(height: 14),
@@ -145,17 +152,23 @@ class _LoginPageState extends State<LoginPage> {
                                         controller: _repeat,
                                         obscureText: _hide,
                                         decoration: InputDecoration(
-                                            labelText: context.tr('login.repeatPassword'), prefixIcon: const Icon(Icons.key_outlined)),
+                                          labelText: context.tr('login.repeatPassword'),
+                                          prefixIcon: const Icon(Icons.key_outlined),
+                                        ),
                                         validator: (v) => v != _next.text ? context.tr('login.mismatch') : null,
                                       ),
                                     ],
                                     const SizedBox(height: 20),
                                     FilledButton(
                                       onPressed: loading ? null : () => _submit(state.status),
-                                      child: loading
-                                          ? const SizedBox(
-                                              height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                                          : Text(context.tr(change ? 'login.savePassword' : 'login.signIn')),
+                                      child:
+                                          loading
+                                              ? const SizedBox(
+                                                height: 20,
+                                                width: 20,
+                                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                              )
+                                              : Text(context.tr(change ? 'login.savePassword' : 'login.signIn')),
                                     ),
                                     if (state.error != null) ...[
                                       const SizedBox(height: 14),

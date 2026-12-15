@@ -2,6 +2,8 @@
     <!-- Required for API calls in release builds; ACCESS_NETWORK_STATE is merged
          in by the connectivity_plus plugin for offline/online detection. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
         android:label="Agentify"
         android:name="${applicationName}"

@@ -49,6 +49,7 @@ class OrderIn(BaseModel):
     return_reason_id: uuid.UUID | None = None
     tag_id: uuid.UUID | None = None
     base_order_id: uuid.UUID | None = None
+    visit_id: uuid.UUID | None = None
     ordered_at: datetime | None = None
     ship_date: date | None = None
     payment_due: date | None = None
@@ -359,6 +360,7 @@ async def _fill(
         "return_reason_id",
         "tag_id",
         "base_order_id",
+        "visit_id",
         "ship_date",
         "payment_due",
         "consignment",

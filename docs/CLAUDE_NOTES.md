@@ -166,3 +166,13 @@
 - `mobile/` — Flutter, пакет `agentify_agent`, applicationId/bundle `uz.agentify.agent`. Drift (`database.g.dart` в репозитории). BLoC/Cubit, get_it, Dio (X-Client: mobile, refresh в теле, авто-обновление на 401). Языки ru/uz. Тесты `test/offline_test.dart` (in-memory sqlite).
 - Сборка: `flutter build apk --debug` OK. iOS-симулятор: нет runtime iOS 27 в Xcode; `flutter build ios --simulator` падает на `lipo -verify_arch` (Flutter 3.41 + Xcode 27) — проблема окружения.
 - Нет в приложении пока: визиты/геозона/фото/аудит/GPS-трек (нужен полевой модуль на сервере), добавление клиентов, ван-селлинг, печать чеков, push.
+
+## Этап 8 — полевой модуль (визиты и фото)
+- Backend: схема `field` (visit, photo), `app/modules/field/router.py`. Визит приходит с телефона целиком (начало+конец), id — с устройства, повтор идемпотентен. Расстояние — haversine до координат клиента, геозона из `effective_config` (visit.geofence_m). Результат визита вычисляется: есть заказ с `visit_id` → order, есть reject_reason → refusal, иначе visit.
+- Фото: multipart, файлы в `settings.media_dir/photos/YYYY/MM/{id}.ext` (docker volume `media`). Отдача по подписанной ссылке `?exp&sig` (HMAC jwt_secret, 1 час) — потому что <img> не шлёт токен. Оценка 1..5 — право field.photo_rating.
+- `/field/summary`: план = клиенты агента по дням посещения за период; факт = разные посещённые точки.
+- Права: группа field (visits, photos, photo_rating). Существующие роли в dev-БД включать вручную через «Роли».
+- `orders.visit_id` без FK (заказ может прийти раньше визита).
+- sync/pull отдаёт visits за 7 дней; конфиг: visit.order_requires_visit, visit.photo_required, photo.max_width/quality.
+- Mobile: Drift schemaVersion 2 (orders.visitId, Visits, Photos). Outbox kinds visit/photo; фото отправляется multipart, после успеха локальный файл удаляется. Визит в очередь ставится при завершении; в очереди он идёт после заказов/фото того же визита. geolocator + image_picker; разрешения в AndroidManifest/Info.plist.
+- Web: `api/field.ts`, `pages/defs/field.tsx` (daily-visits с карточкой визита, visits, working-time, u-visits, photos и audit/photo-rating — галерея с оценкой).

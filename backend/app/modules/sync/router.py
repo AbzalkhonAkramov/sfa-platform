@@ -66,7 +66,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "ship_date_required": False,
     },
     "payment": {"allowed": True, "required": False},
-    "visit": {"geofence_m": 250, "require_gps": False, "min_minutes": 0},
+    "visit": {
+        "geofence_m": 250,
+        "require_gps": False,
+        "min_minutes": 0,
+        "order_requires_visit": False,
+        "photo_required": False,
+    },
+    "photo": {"max_width": 1600, "quality": 70},
     "gps": {"tracking": False, "interval_sec": 300, "min_distance_m": 50},
     "sync": {"mandatory_hours": 24, "max_pending": 50},
 }
@@ -173,6 +180,15 @@ async def pull(session: Session, user: CurrentUser):
         ]
 
     since = ledger.now() - timedelta(days=HISTORY_DAYS)
+    from app.modules.field.models import Visit  # поле зависит от sync (настройки) — импорт здесь
+
+    visits = (
+        await session.execute(
+            select(Visit.id, Visit.client_id, Visit.started_at, Visit.ended_at, Visit.reject_reason_id)
+            .where(Visit.agent_id == me.id, Visit.started_at >= ledger.now() - timedelta(days=7))
+            .order_by(Visit.started_at.desc())
+        )
+    ).all()
     orders = list(
         (
             await session.scalars(
@@ -282,10 +298,21 @@ async def pull(session: Session, user: CurrentUser):
                 "ship_date": o.ship_date.isoformat() if o.ship_date else None,
                 "total": _num(o.total),
                 "comment": o.comment,
+                "visit_id": _s(o.visit_id),
                 "violations": o.violations,
                 "lines": lines.get(o.id, []),
             }
             for o in orders
+        ],
+        "visits": [
+            {
+                "id": str(vid),
+                "client_id": str(cid),
+                "started_at": st.isoformat(),
+                "ended_at": en.isoformat(),
+                "reject_reason_id": _s(rr),
+            }
+            for vid, cid, st, en, rr in visits
         ],
         "payments": [
             {

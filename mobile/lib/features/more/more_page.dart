@@ -21,18 +21,19 @@ class MorePage extends StatelessWidget {
     final unsent = s.pending + s.failed;
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr('more.logoutTitle')),
-        content: Text(unsent > 0 ? ctx.tr('more.logoutUnsent', {'n': unsent}) : ctx.tr('more.logoutText')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('common.cancel'))),
-          FilledButton(
-            style: unsent > 0 ? FilledButton.styleFrom(backgroundColor: AppColors.danger) : null,
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.tr('more.logout')),
+      builder:
+          (ctx) => AlertDialog(
+            title: Text(ctx.tr('more.logoutTitle')),
+            content: Text(unsent > 0 ? ctx.tr('more.logoutUnsent', {'n': unsent}) : ctx.tr('more.logoutText')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('common.cancel'))),
+              FilledButton(
+                style: unsent > 0 ? FilledButton.styleFrom(backgroundColor: AppColors.danger) : null,
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(ctx.tr('more.logout')),
+              ),
+            ],
           ),
-        ],
-      ),
     );
     if (ok == true && context.mounted) context.read<AuthBloc>().add(const AuthLogout());
   }
@@ -54,32 +55,40 @@ class MorePage extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           BlocBuilder<SyncCubit, SyncState>(
-            builder: (context, s) => Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(context.tr('sync.title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
-                    const SizedBox(height: 6),
-                    Text('${context.tr('sync.last')}: ${s.lastSync == null ? '—' : dateTime(s.lastSync!)}'),
-                    Text('${context.tr('sync.pending')}: ${s.pending}',
-                        style: TextStyle(color: s.pending > 0 ? AppColors.warning : null)),
-                    if (s.failed > 0)
-                      Text('${context.tr('sync.rejected')}: ${s.failed}', style: const TextStyle(color: AppColors.danger)),
-                    if (s.error != null) Text(s.error!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
-                    const SizedBox(height: 10),
-                    FilledButton.icon(
-                      onPressed: s.running ? null : () => context.read<SyncCubit>().sync(),
-                      icon: s.running
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.sync),
-                      label: Text(context.tr('sync.now')),
+            builder:
+                (context, s) => Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(context.tr('sync.title'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                        const SizedBox(height: 6),
+                        Text('${context.tr('sync.last')}: ${s.lastSync == null ? '—' : dateTime(s.lastSync!)}'),
+                        Text(
+                          '${context.tr('sync.pending')}: ${s.pending}',
+                          style: TextStyle(color: s.pending > 0 ? AppColors.warning : null),
+                        ),
+                        if (s.failed > 0)
+                          Text('${context.tr('sync.rejected')}: ${s.failed}', style: const TextStyle(color: AppColors.danger)),
+                        if (s.error != null) Text(s.error!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          onPressed: s.running ? null : () => context.read<SyncCubit>().sync(),
+                          icon:
+                              s.running
+                                  ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                  )
+                                  : const Icon(Icons.sync),
+                          label: Text(context.tr('sync.now')),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
           ),
           const SizedBox(height: 10),
           Card(

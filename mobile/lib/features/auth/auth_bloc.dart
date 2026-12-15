@@ -88,8 +88,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       if (prev != null && prev.toLowerCase() != e.login.trim().toLowerCase()) {
         if (await _db.outbox.count().getSingle() > 0) {
           await _tokens.clear();
-          emit(AuthState(AuthStatus.unauthenticated,
-              error: 'На устройстве есть неотправленные документы агента «$prev». Войдите под ним и синхронизируйтесь.'));
+          emit(
+            AuthState(
+              AuthStatus.unauthenticated,
+              error: 'На устройстве есть неотправленные документы агента «$prev». Войдите под ним и синхронизируйтесь.',
+            ),
+          );
           return;
         }
         await _db.wipe();
@@ -145,7 +149,12 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   Future<void> _lost(AuthSessionLost e, Emitter<AuthState> emit) async {
     if (state.status != AuthStatus.authenticated) return;
     await _tokens.clear();
-    emit(AuthState(AuthStatus.unauthenticated,
-        error: 'Сессия истекла — войдите снова. Неотправленные документы сохранены.', login: await _db.getMeta('login')));
+    emit(
+      AuthState(
+        AuthStatus.unauthenticated,
+        error: 'Сессия истекла — войдите снова. Неотправленные документы сохранены.',
+        login: await _db.getMeta('login'),
+      ),
+    );
   }
 }

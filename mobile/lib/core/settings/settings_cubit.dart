@@ -9,8 +9,7 @@ class SettingsState extends Equatable {
   /// Whether the stock (pcs) is shown on catalog product cards.
   final bool showCatalogStock;
 
-  SettingsState copyWith({bool? showCatalogStock}) =>
-      SettingsState(showCatalogStock: showCatalogStock ?? this.showCatalogStock);
+  SettingsState copyWith({bool? showCatalogStock}) => SettingsState(showCatalogStock: showCatalogStock ?? this.showCatalogStock);
 
   @override
   List<Object?> get props => [showCatalogStock];
@@ -23,9 +22,7 @@ class SettingsCubit extends Cubit<SettingsState> {
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
-    emit(SettingsState(
-      showCatalogStock: prefs.getBool(_kCatalogStock) ?? true,
-    ));
+    emit(SettingsState(showCatalogStock: prefs.getBool(_kCatalogStock) ?? true));
   }
 
   Future<void> setShowCatalogStock(bool value) async {

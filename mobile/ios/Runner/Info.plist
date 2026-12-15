@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Координаты нужны, чтобы отметить визит в торговой точке и фото.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>This app uses the camera to capture before/after photos of shop visits.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

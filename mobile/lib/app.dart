@@ -24,28 +24,30 @@ class AgentApp extends StatelessWidget {
         BlocProvider.value(value: sl<SyncCubit>()),
       ],
       child: BlocBuilder<LocaleCubit, AppLang>(
-        builder: (context, _) => MaterialApp(
-          title: 'Agentify',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light,
-          home: BlocConsumer<AuthBloc, AuthState>(
-            listenWhen: (a, b) => a.status != b.status,
-            listener: (context, state) {
-              final sync = context.read<SyncCubit>();
-              if (state.status == AuthStatus.authenticated) {
-                sync.start().then((_) => sync.sync(quiet: true));
-              } else if (state.status == AuthStatus.unauthenticated) {
-                sync.stop();
-              }
-            },
-            buildWhen: (a, b) => a.status != b.status || a.error != b.error,
-            builder: (context, state) => switch (state.status) {
-              AuthStatus.authenticated => const HomePage(),
-              AuthStatus.initial => const Scaffold(body: Center(child: CircularProgressIndicator())),
-              _ => const LoginPage(),
-            },
-          ),
-        ),
+        builder:
+            (context, _) => MaterialApp(
+              title: 'Agentify',
+              debugShowCheckedModeBanner: false,
+              theme: AppTheme.light,
+              home: BlocConsumer<AuthBloc, AuthState>(
+                listenWhen: (a, b) => a.status != b.status,
+                listener: (context, state) {
+                  final sync = context.read<SyncCubit>();
+                  if (state.status == AuthStatus.authenticated) {
+                    sync.start().then((_) => sync.sync(quiet: true));
+                  } else if (state.status == AuthStatus.unauthenticated) {
+                    sync.stop();
+                  }
+                },
+                buildWhen: (a, b) => a.status != b.status || a.error != b.error,
+                builder:
+                    (context, state) => switch (state.status) {
+                      AuthStatus.authenticated => const HomePage(),
+                      AuthStatus.initial => const Scaffold(body: Center(child: CircularProgressIndicator())),
+                      _ => const LoginPage(),
+                    },
+              ),
+            ),
       ),
     );
   }

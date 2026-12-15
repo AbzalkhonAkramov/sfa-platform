@@ -4,6 +4,7 @@ import '../../data/repository.dart';
 import '../../features/auth/auth_bloc.dart';
 import '../../l10n/locale_cubit.dart';
 import '../db/database.dart';
+import '../location/location_service.dart';
 import '../network/api_client.dart';
 import '../network/connectivity_service.dart';
 import '../settings/settings_cubit.dart';
@@ -18,6 +19,7 @@ void configureDependencies({AppDatabase? db}) {
   sl.registerLazySingleton(() => TokenStorage());
   sl.registerLazySingleton(() => ApiClient(sl()));
   sl.registerLazySingleton(() => ConnectivityService());
+  sl.registerLazySingleton(() => LocationService());
   sl.registerLazySingleton(() => LocaleCubit());
   sl.registerLazySingleton(() => SettingsCubit());
   sl.registerLazySingleton(() => Repository(sl()));

@@ -41,7 +41,8 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
       setState(() {
         _methods = methods;
         _methodId = methods.isEmpty ? null : methods.first.id;
-        _orders = orders.where((o) => o.kind == 'sale' && !['cancelled', 'rejected', 'failed', 'returned'].contains(o.status)).toList();
+        _orders =
+            orders.where((o) => o.kind == 'sale' && !['cancelled', 'rejected', 'failed', 'returned'].contains(o.status)).toList();
       });
     }();
     if (widget.client.balance < 0) _amount.text = money(-widget.client.balance);
@@ -112,7 +113,10 @@ class _PaymentFormPageState extends State<PaymentFormPage> {
                 items: [
                   DropdownMenuItem(value: null, child: Text(context.tr('pay.noOrder'))),
                   for (final o in _orders)
-                    DropdownMenuItem(value: o.id, child: Text('${o.number ?? context.tr('status.outbox')} · ${date(o.orderedAt)} · ${money(o.total)}')),
+                    DropdownMenuItem(
+                      value: o.id,
+                      child: Text('${o.number ?? context.tr('status.outbox')} · ${date(o.orderedAt)} · ${money(o.total)}'),
+                    ),
                 ],
                 onChanged: (v) => setState(() => _orderId = v),
               ),

@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'dart:io' show File;
+
+import 'package:dio/dio.dart' show DioMediaType, FormData, MultipartFile;
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -30,7 +33,7 @@ class SyncService {
   final ApiClient _api;
   final TokenStorage _tokens;
 
-  static const _paths = {'order': '/orders', 'payment': '/payments'};
+  static const _paths = {'order': '/orders', 'payment': '/payments', 'visit': '/field/visits', 'photo': '/field/photos'};
 
   Future<SyncResult> run() async {
     var sent = 0;
@@ -50,15 +53,17 @@ class SyncService {
   /// Отправляет документы по порядку создания. Сетевая ошибка прерывает отправку (остальное — в следующий раз);
   /// отказ сервера помечает документ как failed — агент исправит или удалит его.
   Future<(int, int)> push() async {
-    final queue = await (_db.select(_db.outbox)
-          ..where((o) => o.state.equals('pending'))
-          ..orderBy([(o) => OrderingTerm.asc(o.createdAt)]))
-        .get();
+    final queue =
+        await (_db.select(_db.outbox)
+              ..where((o) => o.state.equals('pending'))
+              ..orderBy([(o) => OrderingTerm.asc(o.createdAt)]))
+            .get();
     var sent = 0;
     var rejected = 0;
     for (final doc in queue) {
       try {
-        final res = await _api.post(_paths[doc.kind]!, data: jsonDecode(doc.payload));
+        final body = jsonDecode(doc.payload) as Map<String, dynamic>;
+        final res = doc.kind == 'photo' ? await _sendPhoto(body) : await _api.post(_paths[doc.kind]!, data: body);
         await _db.transaction(() async {
           await (_db.delete(_db.outbox)..where((o) => o.id.equals(doc.id))).go();
           await _markSent(doc.kind, res as Map<String, dynamic>);
@@ -68,15 +73,22 @@ class SyncService {
         if (!e.isRejected) rethrow;
         rejected++;
         await _db.transaction(() async {
-          await (_db.update(_db.outbox)..where((o) => o.id.equals(doc.id))).write(
-            OutboxCompanion(state: const Value('failed'), lastError: Value(e.message), attempts: Value(doc.attempts + 1)),
-          );
+          await (_db.update(_db.outbox)..where(
+            (o) => o.id.equals(doc.id),
+          )).write(OutboxCompanion(state: const Value('failed'), lastError: Value(e.message), attempts: Value(doc.attempts + 1)));
           if (doc.kind == 'order') {
-            await (_db.update(_db.orders)..where((o) => o.id.equals(doc.id)))
-                .write(OrdersCompanion(status: const Value('failed'), error: Value(e.message)));
+            await (_db.update(_db.orders)
+              ..where((o) => o.id.equals(doc.id))).write(OrdersCompanion(status: const Value('failed'), error: Value(e.message)));
+          } else if (doc.kind == 'visit') {
+            await (_db.update(_db.visits)
+              ..where((o) => o.id.equals(doc.id))).write(VisitsCompanion(status: const Value('failed'), error: Value(e.message)));
+          } else if (doc.kind == 'photo') {
+            await (_db.update(_db.photos)
+              ..where((o) => o.id.equals(doc.id))).write(PhotosCompanion(status: const Value('failed'), error: Value(e.message)));
           } else {
-            await (_db.update(_db.payments)..where((o) => o.id.equals(doc.id)))
-                .write(PaymentsCompanion(status: const Value('failed'), error: Value(e.message)));
+            await (_db.update(_db.payments)..where(
+              (o) => o.id.equals(doc.id),
+            )).write(PaymentsCompanion(status: const Value('failed'), error: Value(e.message)));
           }
         });
       }
@@ -84,21 +96,49 @@ class SyncService {
     return (sent, rejected);
   }
 
+  Future<Map<String, dynamic>> _sendPhoto(Map<String, dynamic> body) async {
+    final path = body.remove('local_path') as String?;
+    final file = path == null ? null : File(path);
+    if (file == null || !file.existsSync()) {
+      throw const ApiException('Файл фото не найден на устройстве', statusCode: 400);
+    }
+    final form = FormData.fromMap({
+      for (final e in body.entries)
+        if (e.value != null) e.key: '${e.value}',
+      'file': await MultipartFile.fromFile(path!, filename: '${body['id']}.jpg', contentType: DioMediaType('image', 'jpeg')),
+    });
+    return (await _api.postMultipart('/field/photos', form)) as Map<String, dynamic>;
+  }
+
   Future<void> _markSent(String kind, Map<String, dynamic> j) async {
     final id = j['id'] as String;
+    if (kind == 'visit') {
+      await (_db.update(_db.visits)
+        ..where((o) => o.id.equals(id))).write(const VisitsCompanion(status: Value('sent'), error: Value(null)));
+      return;
+    }
+    if (kind == 'photo') {
+      final row = await (_db.select(_db.photos)..where((o) => o.id.equals(id))).getSingleOrNull();
+      final p = row?.localPath;
+      if (p != null && File(p).existsSync()) File(p).deleteSync(); // на сервере уже есть — место на телефоне освобождаем
+      await (_db.update(_db.photos)..where(
+        (o) => o.id.equals(id),
+      )).write(const PhotosCompanion(status: Value('sent'), localPath: Value(null), error: Value(null)));
+      return;
+    }
     if (kind == 'order') {
-      await (_db.update(_db.orders)..where((o) => o.id.equals(id))).write(OrdersCompanion(
-        number: Value(j['number'] as String?),
-        status: Value(j['status'] as String),
-        total: Value(_d(j['total'])),
-        error: const Value(null),
-      ));
+      await (_db.update(_db.orders)..where((o) => o.id.equals(id))).write(
+        OrdersCompanion(
+          number: Value(j['number'] as String?),
+          status: Value(j['status'] as String),
+          total: Value(_d(j['total'])),
+          error: const Value(null),
+        ),
+      );
     } else {
-      await (_db.update(_db.payments)..where((o) => o.id.equals(id))).write(PaymentsCompanion(
-        number: Value(j['number'] as String?),
-        status: Value(j['status'] as String),
-        error: const Value(null),
-      ));
+      await (_db.update(_db.payments)..where((o) => o.id.equals(id))).write(
+        PaymentsCompanion(number: Value(j['number'] as String?), status: Value(j['status'] as String), error: const Value(null)),
+      );
     }
   }
 
@@ -109,12 +149,15 @@ class SyncService {
 
   Future<void> _status() async {
     final pending = await _db.outbox.count().getSingle();
-    await _api.post('/sync/status', data: {
-      'device_id': await _tokens.deviceId(),
-      'device': kIsWeb ? 'web' : Platform.operatingSystem,
-      'app_version': AppConfig.appVersion,
-      'pending': pending,
-    });
+    await _api.post(
+      '/sync/status',
+      data: {
+        'device_id': await _tokens.deviceId(),
+        'device': kIsWeb ? 'web' : Platform.operatingSystem,
+        'app_version': AppConfig.appVersion,
+        'pending': pending,
+      },
+    );
   }
 }
 
@@ -133,6 +176,8 @@ Future<void> applySnapshot(AppDatabase db, Map<String, dynamic> data) async {
     await db.delete(db.refs).go();
     await (db.delete(db.orders)..where((o) => o.id.isNotIn(keep))).go();
     await (db.delete(db.payments)..where((o) => o.id.isNotIn(keep))).go();
+    // визиты: идущий и неотправленные остаются, отправленные заменяются данными сервера
+    await (db.delete(db.visits)..where((v) => v.id.isNotIn(keep) & v.status.isNotIn(['active']))).go();
 
     await db.batch((b) {
       b.insertAll(db.clients, [
@@ -198,48 +243,53 @@ Future<void> applySnapshot(AppDatabase db, Map<String, dynamic> data) async {
             ),
         ]);
       }
-      b.insertAll(
-        db.orders,
-        [
-          for (final o in (data['orders'] as List).cast<Map<String, dynamic>>())
-            if (!keep.contains(o['id']))
-              OrdersCompanion.insert(
-                id: o['id'],
-                number: Value(o['number']),
-                kind: o['kind'],
-                status: o['status'],
-                clientId: o['client_id'],
-                warehouseId: Value(o['warehouse_id']),
-                priceTypeId: Value(o['price_type_id']),
-                orderedAt: _dt(o['ordered_at']),
-                shipDate: Value(o['ship_date'] == null ? null : DateTime.parse(o['ship_date'])),
-                total: _d(o['total']),
-                comment: Value(o['comment']),
-                linesJson: jsonEncode(o['lines'] ?? []),
-                violations: Value((o['violations'] as List? ?? []).join('\n')),
-              ),
-        ],
-        mode: InsertMode.insertOrReplace,
-      );
-      b.insertAll(
-        db.payments,
-        [
-          for (final p in (data['payments'] as List).cast<Map<String, dynamic>>())
-            if (!keep.contains(p['id']))
-              PaymentsCompanion.insert(
-                id: p['id'],
-                number: Value(p['number']),
-                clientId: p['client_id'],
-                orderId: Value(p['order_id']),
-                amount: _d(p['amount']),
-                status: p['status'],
-                paidAt: _dt(p['paid_at']),
-                methodId: Value(p['payment_method_id']),
-                comment: Value(p['comment']),
-              ),
-        ],
-        mode: InsertMode.insertOrReplace,
-      );
+      b.insertAll(db.orders, [
+        for (final o in (data['orders'] as List).cast<Map<String, dynamic>>())
+          if (!keep.contains(o['id']))
+            OrdersCompanion.insert(
+              id: o['id'],
+              number: Value(o['number']),
+              kind: o['kind'],
+              status: o['status'],
+              clientId: o['client_id'],
+              warehouseId: Value(o['warehouse_id']),
+              priceTypeId: Value(o['price_type_id']),
+              orderedAt: _dt(o['ordered_at']),
+              shipDate: Value(o['ship_date'] == null ? null : DateTime.parse(o['ship_date'])),
+              total: _d(o['total']),
+              comment: Value(o['comment']),
+              linesJson: jsonEncode(o['lines'] ?? []),
+              visitId: Value(o['visit_id']),
+              violations: Value((o['violations'] as List? ?? []).join('\n')),
+            ),
+      ], mode: InsertMode.insertOrReplace);
+      b.insertAll(db.visits, [
+        for (final v in (data['visits'] as List? ?? []).cast<Map<String, dynamic>>())
+          if (!keep.contains(v['id']))
+            VisitsCompanion.insert(
+              id: v['id'],
+              clientId: v['client_id'],
+              startedAt: _dt(v['started_at']),
+              endedAt: Value(_dt(v['ended_at'])),
+              rejectReasonId: Value(v['reject_reason_id']),
+              status: 'sent',
+            ),
+      ], mode: InsertMode.insertOrIgnore);
+      b.insertAll(db.payments, [
+        for (final p in (data['payments'] as List).cast<Map<String, dynamic>>())
+          if (!keep.contains(p['id']))
+            PaymentsCompanion.insert(
+              id: p['id'],
+              number: Value(p['number']),
+              clientId: p['client_id'],
+              orderId: Value(p['order_id']),
+              amount: _d(p['amount']),
+              status: p['status'],
+              paidAt: _dt(p['paid_at']),
+              methodId: Value(p['payment_method_id']),
+              comment: Value(p['comment']),
+            ),
+      ], mode: InsertMode.insertOrReplace);
     });
     await db.setMeta('me', jsonEncode(data['me']));
     await db.setMeta('config', jsonEncode(data['config']));

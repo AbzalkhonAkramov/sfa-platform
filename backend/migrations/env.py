@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.db import Base
 from app.modules.catalog import models as _catalog  # noqa: F401
 from app.modules.crm import models as _crm  # noqa: F401
+from app.modules.field import models as _field  # noqa: F401
 from app.modules.finance import models as _finance  # noqa: F401
 from app.modules.identity import models as _identity  # noqa: F401
 from app.modules.inventory import models as _inventory  # noqa: F401
@@ -15,7 +16,7 @@ from app.modules.ref import models as _ref  # noqa: F401
 from app.modules.sales import models as _sales  # noqa: F401
 from app.modules.system import models as _system  # noqa: F401
 
-SCHEMAS = ["identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales", "finance"]
+SCHEMAS = ["identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales", "finance", "field"]
 target_metadata = Base.metadata
 
 

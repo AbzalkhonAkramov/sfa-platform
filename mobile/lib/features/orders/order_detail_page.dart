@@ -42,18 +42,19 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
   Future<void> _discard(Order o) async {
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(ctx.tr('doc.discardTitle')),
-        content: Text(ctx.tr('doc.discardText')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('common.cancel'))),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(ctx.tr('common.delete')),
+      builder:
+          (ctx) => AlertDialog(
+            title: Text(ctx.tr('doc.discardTitle')),
+            content: Text(ctx.tr('doc.discardText')),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(ctx.tr('common.cancel'))),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(ctx.tr('common.delete')),
+              ),
+            ],
           ),
-        ],
-      ),
     );
     if (ok == true) {
       await _repo.discard(o.id);
@@ -68,7 +69,10 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
       builder: (context, snap) {
         final o = snap.data;
         if (o == null) {
-          return Scaffold(appBar: AppBar(), body: snap.connectionState == ConnectionState.waiting ? const LoadingView() : const SizedBox());
+          return Scaffold(
+            appBar: AppBar(),
+            body: snap.connectionState == ConnectionState.waiting ? const LoadingView() : const SizedBox(),
+          );
         }
         if (_client?.id != o.clientId) {
           _repo.client(o.clientId).then((c) => mounted ? setState(() => _client = c) : null);
@@ -87,16 +91,40 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(children: [Expanded(child: Text(_client?.name ?? '', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16))), OrderStatusPill(o.status)]),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(_client?.name ?? '', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+                          ),
+                          OrderStatusPill(o.status),
+                        ],
+                      ),
                       const SizedBox(height: 6),
-                      Text('${context.tr('doc.date')}: ${dateTime(o.orderedAt)}', style: const TextStyle(color: AppColors.neutral)),
-                      if (o.shipDate != null) Text('${context.tr('order.shipDate')}: ${date(o.shipDate!)}', style: const TextStyle(color: AppColors.neutral)),
-                      if (o.returnReasonId != null) Text('${context.tr('order.reason')}: ${_reasons[o.returnReasonId] ?? ''}', style: const TextStyle(color: AppColors.neutral)),
+                      Text(
+                        '${context.tr('doc.date')}: ${dateTime(o.orderedAt)}',
+                        style: const TextStyle(color: AppColors.neutral),
+                      ),
+                      if (o.shipDate != null)
+                        Text(
+                          '${context.tr('order.shipDate')}: ${date(o.shipDate!)}',
+                          style: const TextStyle(color: AppColors.neutral),
+                        ),
+                      if (o.returnReasonId != null)
+                        Text(
+                          '${context.tr('order.reason')}: ${_reasons[o.returnReasonId] ?? ''}',
+                          style: const TextStyle(color: AppColors.neutral),
+                        ),
                       if ((o.comment ?? '').isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(o.comment!)),
                       if (o.status == 'outbox')
-                        Padding(padding: const EdgeInsets.only(top: 8), child: Text(context.tr('doc.queued'), style: const TextStyle(color: AppColors.warning))),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(context.tr('doc.queued'), style: const TextStyle(color: AppColors.warning)),
+                        ),
                       if (o.status == 'pending_approval')
-                        Padding(padding: const EdgeInsets.only(top: 8), child: Text(context.tr('doc.onApproval'), style: const TextStyle(color: AppColors.neutral))),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(context.tr('doc.onApproval'), style: const TextStyle(color: AppColors.neutral)),
+                        ),
                     ],
                   ),
                 ),
@@ -136,9 +164,11 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
                       ListTile(
                         dense: true,
                         title: Text(_products[l['product_id']]?.name ?? '—'),
-                        subtitle: Text(sale || o.kind == 'exchange'
-                            ? '${qty(l['qty'] as num)} × ${money((l['price'] as num?) ?? 0)}${l['is_bonus'] == true ? ' · ${context.tr('doc.bonus')}' : ''}'
-                            : qty(l['qty'] as num)),
+                        subtitle: Text(
+                          sale || o.kind == 'exchange'
+                              ? '${qty(l['qty'] as num)} × ${money((l['price'] as num?) ?? 0)}${l['is_bonus'] == true ? ' · ${context.tr('doc.bonus')}' : ''}'
+                              : qty(l['qty'] as num),
+                        ),
                         trailing: Text(money((l['sum'] as num?) ?? 0)),
                       ),
                     const Divider(),
@@ -151,35 +181,36 @@ class _OrderDetailPageState extends State<OrderDetailPage> {
               ),
             ],
           ),
-          bottomNavigationBar: !local
-              ? null
-              : SafeArea(
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _discard(o),
-                            icon: const Icon(Icons.delete_outline, color: AppColors.danger),
-                            label: Text(context.tr('common.delete'), style: const TextStyle(color: AppColors.danger)),
+          bottomNavigationBar:
+              !local
+                  ? null
+                  : SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _discard(o),
+                              icon: const Icon(Icons.delete_outline, color: AppColors.danger),
+                              label: Text(context.tr('common.delete'), style: const TextStyle(color: AppColors.danger)),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: FilledButton.icon(
-                            onPressed: () async {
-                              if (o.status == 'failed') await _repo.retry(o.id);
-                              if (context.mounted) context.read<SyncCubit>().sync();
-                            },
-                            icon: const Icon(Icons.send),
-                            label: Text(context.tr(o.status == 'failed' ? 'doc.retry' : 'doc.sendNow')),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton.icon(
+                              onPressed: () async {
+                                if (o.status == 'failed') await _repo.retry(o.id);
+                                if (context.mounted) context.read<SyncCubit>().sync();
+                              },
+                              icon: const Icon(Icons.send),
+                              label: Text(context.tr(o.status == 'failed' ? 'doc.retry' : 'doc.sendNow')),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
         );
       },
     );

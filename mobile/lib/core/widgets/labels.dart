@@ -11,8 +11,7 @@ class OrderStatusPill extends StatelessWidget {
   final String status;
 
   @override
-  Widget build(BuildContext context) =>
-      StatusPill(label: context.tr('status.$status'), color: AppColors.orderStatus(status));
+  Widget build(BuildContext context) => StatusPill(label: context.tr('status.$status'), color: AppColors.orderStatus(status));
 }
 
 class PaymentStatusPill extends StatelessWidget {

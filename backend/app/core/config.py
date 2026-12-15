@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # защита от подбора пароля
     max_failed_logins: int = 5
     lockout_minutes: int = 15
+    # файлы (фото визитов); в Docker — том /app/var/media
+    media_dir: str = "var/media"
+    max_photo_mb: int = 8
 
     @field_validator("jwt_secret")
     @classmethod

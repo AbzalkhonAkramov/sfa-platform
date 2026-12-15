@@ -13,31 +13,40 @@ class SyncButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocConsumer<SyncCubit, SyncState>(
       listenWhen: (a, b) => a.running && !b.running && b.error != null,
-      listener: (context, s) => ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('${context.tr('sync.failed')}: ${s.error}'))),
+      listener:
+          (context, s) =>
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${context.tr('sync.failed')}: ${s.error}'))),
       builder: (context, s) {
         final count = s.pending + s.failed;
         return IconButton(
           tooltip: context.tr('sync.now'),
-          onPressed: s.running
-              ? null
-              : () async {
-                  final r = await context.read<SyncCubit>().sync();
-                  if (r != null && r.error == null && context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                      content: Text(context.tr(r.rejected > 0 ? 'sync.doneRejected' : 'sync.done',
-                          {'sent': r.sent, 'rejected': r.rejected})),
-                    ));
-                  }
-                },
-          icon: s.running
-              ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
-              : Badge(
-                  isLabelVisible: count > 0,
-                  backgroundColor: s.failed > 0 ? AppColors.danger : AppColors.warning,
-                  label: Text('$count'),
-                  child: const Icon(Icons.sync_rounded),
-                ),
+          onPressed:
+              s.running
+                  ? null
+                  : () async {
+                    final r = await context.read<SyncCubit>().sync();
+                    if (r != null && r.error == null && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            context.tr(r.rejected > 0 ? 'sync.doneRejected' : 'sync.done', {
+                              'sent': r.sent,
+                              'rejected': r.rejected,
+                            }),
+                          ),
+                        ),
+                      );
+                    }
+                  },
+          icon:
+              s.running
+                  ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
+                  : Badge(
+                    isLabelVisible: count > 0,
+                    backgroundColor: s.failed > 0 ? AppColors.danger : AppColors.warning,
+                    label: Text('$count'),
+                    child: const Icon(Icons.sync_rounded),
+                  ),
         );
       },
     );

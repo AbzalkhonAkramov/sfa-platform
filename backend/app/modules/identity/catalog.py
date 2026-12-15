@@ -71,6 +71,14 @@ GROUPS: dict[str, tuple[str, list[tuple[str, str]]]] = {
             ("tasks", "Задачи"),
         ],
     ),
+    "field": (
+        "Визиты и фото",
+        [
+            ("visits", "Визиты"),
+            ("photos", "Фотоотчёты"),
+            ("photo_rating", "Оценка фотоотчётов"),
+        ],
+    ),
     "reports": (
         "Отчёты",
         [
@@ -111,7 +119,7 @@ def _group(*groups: str) -> list[str]:
 # Набор прав роли при первом создании. Администратор получает все права всегда (проверка в коде).
 DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
     "admin": [],
-    "manager": _group("orders", "clients", "warehouse", "finance", "team", "reports")
+    "manager": _group("orders", "clients", "warehouse", "finance", "team", "field", "reports")
     + ["settings.dictionaries", "settings.products", "settings.bonuses"],
     "supervisor": [
         "orders.view",
@@ -125,6 +133,9 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
         "team.tasks",
         "reports.sales",
         "reports.gps",
+        "field.visits",
+        "field.photos",
+        "field.photo_rating",
     ],
     "operator": [
         "orders.view",
@@ -139,7 +150,15 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
     ],
     "cashier": _group("finance") + ["orders.view", "clients.view", "reports.finance"],
     "storekeeper": _group("warehouse") + ["orders.view", "orders.print"],
-    "agent": ["orders.view", "orders.create", "clients.view", "clients.create", "finance.payments"],
+    "agent": [
+        "orders.view",
+        "orders.create",
+        "clients.view",
+        "clients.create",
+        "finance.payments",
+        "field.visits",
+        "field.photos",
+    ],
     "expeditor": ["orders.view", "finance.payments"],
     "merchandiser": ["clients.view"],
     "partner": ["orders.view", "reports.sales"],

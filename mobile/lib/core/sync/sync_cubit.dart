@@ -23,15 +23,22 @@ class SyncState extends Equatable {
   /// Итог последней синхронизации для подсказки агенту.
   final String? message;
 
-  SyncState copyWith({bool? running, DateTime? lastSync, int? pending, int? failed, String? error, String? message, bool clearError = false}) =>
-      SyncState(
-        running: running ?? this.running,
-        lastSync: lastSync ?? this.lastSync,
-        pending: pending ?? this.pending,
-        failed: failed ?? this.failed,
-        error: clearError ? null : (error ?? this.error),
-        message: message ?? this.message,
-      );
+  SyncState copyWith({
+    bool? running,
+    DateTime? lastSync,
+    int? pending,
+    int? failed,
+    String? error,
+    String? message,
+    bool clearError = false,
+  }) => SyncState(
+    running: running ?? this.running,
+    lastSync: lastSync ?? this.lastSync,
+    pending: pending ?? this.pending,
+    failed: failed ?? this.failed,
+    error: clearError ? null : (error ?? this.error),
+    message: message ?? this.message,
+  );
 
   @override
   List<Object?> get props => [running, lastSync, pending, failed, error, message];
@@ -52,10 +59,12 @@ class SyncCubit extends Cubit<SyncState> {
     final last = await _db.getMeta('last_sync');
     emit(state.copyWith(lastSync: last == null ? null : DateTime.tryParse(last)));
     _queueSub ??= _db.select(_db.outbox).watch().listen((rows) {
-      emit(state.copyWith(
-        pending: rows.where((r) => r.state == 'pending').length,
-        failed: rows.where((r) => r.state == 'failed').length,
-      ));
+      emit(
+        state.copyWith(
+          pending: rows.where((r) => r.state == 'pending').length,
+          failed: rows.where((r) => r.state == 'failed').length,
+        ),
+      );
     });
     _netSub ??= _net.onStatusChange.listen((online) {
       if (online) sync(quiet: true);
@@ -71,12 +80,14 @@ class SyncCubit extends Cubit<SyncState> {
     emit(state.copyWith(running: true, clearError: true));
     final r = await _sync.run();
     final last = await _db.getMeta('last_sync');
-    emit(state.copyWith(
-      running: false,
-      lastSync: last == null ? null : DateTime.tryParse(last),
-      error: quiet ? null : r.error,
-      message: r.error == null ? 'ok:${r.sent}:${r.rejected}' : 'err',
-    ));
+    emit(
+      state.copyWith(
+        running: false,
+        lastSync: last == null ? null : DateTime.tryParse(last),
+        error: quiet ? null : r.error,
+        message: r.error == null ? 'ok:${r.sent}:${r.rejected}' : 'err',
+      ),
+    );
     return r;
   }
 

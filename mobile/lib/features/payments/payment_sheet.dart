@@ -24,7 +24,12 @@ class PaymentTile extends StatelessWidget {
         onTap: () => showPaymentSheet(context, p),
         title: Row(
           children: [
-            Expanded(child: Text('${context.tr('docs.payment')} ${p.number ?? ''}'.trim(), style: const TextStyle(fontWeight: FontWeight.w700))),
+            Expanded(
+              child: Text(
+                '${context.tr('docs.payment')} ${p.number ?? ''}'.trim(),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
             PaymentStatusPill(p.status),
           ],
         ),
@@ -43,58 +48,69 @@ Future<void> showPaymentSheet(BuildContext context, Payment p) async {
   await showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
-    builder: (ctx) => SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              Expanded(child: Text('${ctx.tr('docs.payment')} ${p.number ?? ''}', style: Theme.of(ctx).textTheme.titleLarge)),
-              PaymentStatusPill(p.status),
-            ]),
-            const SizedBox(height: 8),
-            Text(sum(p.amount), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-            Text(dateTime(p.paidAt), style: const TextStyle(color: AppColors.neutral)),
-            if (p.methodId != null) Text(methods[p.methodId] ?? ''),
-            if ((p.comment ?? '').isNotEmpty) Text(p.comment!),
-            const SizedBox(height: 8),
-            Text(ctx.tr(p.status == 'confirmed' ? 'pay.confirmedNote' : 'pay.unconfirmedNote'),
-                style: const TextStyle(color: AppColors.neutral, fontSize: 12.5)),
-            if (p.error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text('${ctx.tr('doc.rejected')}: ${p.error}', style: const TextStyle(color: AppColors.danger))),
-            if (local) ...[
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () async {
-                        await repo.discard(p.id);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                      child: Text(ctx.tr('common.delete'), style: const TextStyle(color: AppColors.danger)),
+    builder:
+        (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('${ctx.tr('docs.payment')} ${p.number ?? ''}', style: Theme.of(ctx).textTheme.titleLarge),
                     ),
+                    PaymentStatusPill(p.status),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(sum(p.amount), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+                Text(dateTime(p.paidAt), style: const TextStyle(color: AppColors.neutral)),
+                if (p.methodId != null) Text(methods[p.methodId] ?? ''),
+                if ((p.comment ?? '').isNotEmpty) Text(p.comment!),
+                const SizedBox(height: 8),
+                Text(
+                  ctx.tr(p.status == 'confirmed' ? 'pay.confirmedNote' : 'pay.unconfirmedNote'),
+                  style: const TextStyle(color: AppColors.neutral, fontSize: 12.5),
+                ),
+                if (p.error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text('${ctx.tr('doc.rejected')}: ${p.error}', style: const TextStyle(color: AppColors.danger)),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () async {
-                        if (p.status == 'failed') await repo.retry(p.id);
-                        if (ctx.mounted) {
-                          ctx.read<SyncCubit>().sync();
-                          Navigator.pop(ctx);
-                        }
-                      },
-                      child: Text(ctx.tr(p.status == 'failed' ? 'doc.retry' : 'doc.sendNow')),
-                    ),
+                if (local) ...[
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: () async {
+                            await repo.discard(p.id);
+                            if (ctx.mounted) Navigator.pop(ctx);
+                          },
+                          child: Text(ctx.tr('common.delete'), style: const TextStyle(color: AppColors.danger)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () async {
+                            if (p.status == 'failed') await repo.retry(p.id);
+                            if (ctx.mounted) {
+                              ctx.read<SyncCubit>().sync();
+                              Navigator.pop(ctx);
+                            }
+                          },
+                          child: Text(ctx.tr(p.status == 'failed' ? 'doc.retry' : 'doc.sendNow')),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
-          ],
+              ],
+            ),
+          ),
         ),
-      ),
-    ),
   );
 }

@@ -14,6 +14,7 @@ import { errorText } from '@/api/http';
 import { DIM_TITLE, loadOrderLines, loadSales, templatesApi, type Dim } from '@/api/reports';
 import { loadMovements } from '@/api/stockDocs';
 import { ServerReport } from './warehouse';
+import { fieldServerPages } from './field';
 
 const SOLD = ['Отгружен', 'Доставлен'];
 const sold = () => db.orders.filter((o) => SOLD.includes(o.status) && o.kind === 'Продажа');
@@ -748,6 +749,7 @@ const serverPages: Record<string, () => ReactNode> = {
   ),
   '/reports/builder': () => <ServerBuilder />,
   '/reports/export': () => <ServerExportPage />,
+  ...fieldServerPages,
 };
 
 export const reportsPages: Record<string, () => ReactNode> = Object.fromEntries(
