@@ -1,22 +1,38 @@
 import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ListPage } from '@/pages/ListPage';
 import { DataTable } from '@/components/DataTable';
 import { MapView } from '@/components/MapView';
 import { Kpi, MultiSelect, PageHeader, Seg, useToast } from '@/components/ui';
-import { db, ROLES } from '@/mocks/db';
+import { db, ROLES, type Row } from '@/mocks/db';
 import { options } from '@/api/client';
+import { isServerMode } from '@/api/auth';
+import { AccessServerPage } from '@/pages/AccessServerPage';
 import { dateTime, money } from '@/format';
+import { useQuery } from '@tanstack/react-query';
+import { loadSales, type Dim } from '@/api/reports';
+import { loadVisitSummary } from '@/api/field';
+import { mobileApi } from '@/api/mobile';
 
 const C = ['#3b4fd9', '#11703f', '#d9a20b', '#b42318', '#7a5af8', '#0e9384'];
 const short = (v: number) => (Math.abs(v) >= 1e6 ? `${Math.round(v / 1e6)} млн` : money(v));
 const SOLD = ['Отгружен', 'Доставлен'];
 
+/** Локальная дата YYYY-MM-DD (не UTC). */
+const ymd = (d: Date) => d.toLocaleDateString('sv-SE');
+const todayYmd = () => ymd(new Date());
+const daysAgo = (n: number) => {
+  const d = new Date();
+  d.setDate(d.getDate() - n);
+  return d;
+};
+const PERIOD_DAYS: Record<string, number> = { Сегодня: 1, '7 дней': 7, '14 дней': 14, Месяц: 30 };
+
 const salesByDay = () =>
   Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(2026, 11, 13 - 13 + i);
-    const key = d.toISOString().slice(0, 10);
+    const d = daysAgo(13 - i);
+    const key = ymd(d);
     const os = db.orders.filter((o) => o.orderedAt.slice(0, 10) === key && o.kind === 'Продажа');
     return { day: `${d.getDate()}.${d.getMonth() + 1}`, sum: os.reduce((s, o) => s + o.total, 0), orders: os.length };
   });
@@ -36,9 +52,60 @@ function ChartCard({ title, children, height = 260 }: { title: string; children:
 
 // ---------- Супервайзер ----------
 function SupervisorDashboard() {
+  return isServerMode() ? <ServerSupervisorDashboard /> : <DemoSupervisorDashboard />;
+}
+
+/** Сервер: план/факт визитов за сегодня — /field/summary, последняя синхронизация — /sync/devices. */
+function ServerSupervisorDashboard() {
+  const [sv, setSv] = useState<string[]>([]);
+  const today = todayYmd();
+  const sum = useQuery({ queryKey: ['dash-supervisor', today], queryFn: () => loadVisitSummary(today, today) });
+  const dev = useQuery({ queryKey: ['dash-devices'], queryFn: () => mobileApi.devices() });
+  const agents = db.agents.filter((a) => a.active && (!sv.length || sv.includes(a.supervisor)));
+  const rows = agents.map((a) => {
+    const s = sum.data?.find((x) => x.id === a.id);
+    const sync = (dev.data ?? []).filter((d) => d.employee_id === a.id).map((d) => d.last_sync_at).sort().pop() ?? '';
+    return { id: a.id, name: a.name, lastSync: sync, plan: s?.plan ?? 0, visits: s?.visits ?? 0, orders: s?.orders ?? 0, sum: s?.orderSum ?? 0, rejects: s?.rejects ?? 0, inZone: s?.inZone ?? 0 };
+  });
+  const tot = (k: string) => rows.reduce((t, r) => t + Number((r as any)[k] ?? 0), 0);
+  return (
+    <div className="page">
+      <PageHeader title="Супервайзер" sub={`Сегодня, ${today.split('-').reverse().join('.')} · данные обновляются при синхронизации агентов`}>
+        <div style={{ width: 260 }}>
+          <MultiSelect label="Все супервайзеры" options={options('supervisors')} value={sv} onChange={setSv} />
+        </div>
+      </PageHeader>
+      {(sum.error || dev.error) && <div className="alert warn">Не удалось загрузить данные: {String((sum.error || dev.error as any)?.message ?? '')}</div>}
+      <div className="grid-kpi">
+        <Kpi label="Агентов" value={rows.length} />
+        <Kpi label="Визиты" value={`${tot('visits')} / ${tot('plan')}`} progress={(tot('visits') / Math.max(1, tot('plan'))) * 100} />
+        <Kpi label="Заказов" value={tot('orders')} sub={`${money(tot('sum'))} сум`} />
+        <Kpi label="Отказы" value={tot('rejects')} color="var(--danger)" />
+        <Kpi label="На одобрении" value={<Link to="/orders">{db.orders.filter((o) => o.status === 'На одобрении').length}</Link>} color="var(--warn)" />
+      </div>
+      <div className="card">
+        <DataTable
+          columns={[
+            { key: 'name', title: 'Агент' },
+            { key: 'lastSync', title: 'Синхр.', kind: 'datetime' },
+            { key: 'plan', title: 'План', kind: 'number', total: true },
+            { key: 'visits', title: 'Визиты', kind: 'number', total: true },
+            { key: 'inZone', title: 'В геозоне', kind: 'number', total: true },
+            { key: 'orders', title: 'Заказы', kind: 'number', total: true },
+            { key: 'sum', title: 'Сумма', kind: 'money', total: true },
+            { key: 'rejects', title: 'Отказы', kind: 'number', total: true },
+          ]}
+          rows={rows}
+        />
+      </div>
+    </div>
+  );
+}
+
+function DemoSupervisorDashboard() {
   const [sv, setSv] = useState<string[]>([]);
   const agents = db.agents.filter((a) => a.active && (!sv.length || sv.includes(a.supervisor)));
-  const today = '2026-12-13';
+  const today = '2026-12-13'; // демо-данные сгенерированы на эту дату
   const rows = agents.map((a) => {
     const os = db.orders.filter((o) => o.agent === a.name && o.orderedAt.slice(0, 10) === today);
     const vs = db.visits.filter((v) => v.agent === a.name && v.date.slice(0, 10) === today);
@@ -83,6 +150,88 @@ function SupervisorDashboard() {
 
 // ---------- Продажи ----------
 function SalesDashboard() {
+  return isServerMode() ? <ServerSalesDashboard /> : <DemoSalesDashboard />;
+}
+
+/** Сервер: сводный отчёт продаж (/reports/sales, по отгрузке) за выбранный период. */
+function ServerSalesDashboard() {
+  const [period, setPeriod] = useState('14 дней');
+  const from = ymd(daysAgo(PERIOD_DAYS[period] - 1));
+  const to = todayYmd();
+  const q = (dims: Dim[], kind?: string[]) =>
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    useQuery({ queryKey: ['dash-sales', dims, kind, from, to], queryFn: () => loadSales({ dims, from, to, kind }) });
+  const total = q(['kind'], ['sale']);
+  const ret = q(['kind'], ['shelf_return']);
+  const byDay = q(['day'], ['sale']);
+  const byCat = q(['category'], ['sale']);
+  const byDir = q(['direction'], ['sale']);
+  const byAgent = q(['agent'], ['sale']);
+  const t = total.data?.[0];
+  const sum = t?.sum ?? 0;
+  const days = Array.from({ length: PERIOD_DAYS[period] }, (_, i) => {
+    const d = daysAgo(PERIOD_DAYS[period] - 1 - i);
+    const r = byDay.data?.find((x) => x.keyId === ymd(d));
+    return { day: `${d.getDate()}.${d.getMonth() + 1}`, sum: r?.sum ?? 0 };
+  });
+  const top = (rows?: Row[]) => [...(rows ?? [])].sort((a, b) => b.sum - a.sum).map((r) => ({ name: r.name, value: r.sum }));
+  const err = [total, byDay, byCat].find((x) => x.error)?.error as any;
+  return (
+    <div className="page">
+      <PageHeader title="Продажи" sub="По дате отгрузки: статусы «Отгружен» и «Доставлен»">
+        <Seg items={Object.keys(PERIOD_DAYS)} value={period} onChange={setPeriod} />
+      </PageHeader>
+      {err && <div className="alert warn">Не удалось загрузить отчёт: {String(err.message ?? err)}</div>}
+      <div className="grid-kpi">
+        <Kpi label="Продажи (отгружено)" value={money(sum)} sub="сум" />
+        <Kpi label="Заказов" value={t?.orders ?? 0} />
+        <Kpi label="АКБ" value={t?.akb ?? 0} sub={`из ${db.clients.length} клиентов`} />
+        <Kpi label="Средний чек" value={money(t?.avg ?? 0)} />
+        <Kpi label="Возвраты с полки" value={money(Math.abs(ret.data?.[0]?.sum ?? 0))} color="var(--danger)" />
+      </div>
+      <ChartCard title="Продажи по дням">
+        <BarChart data={days}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey="day" tick={{ fontSize: 11 }} />
+          <YAxis tickFormatter={short} tick={{ fontSize: 11 }} width={60} />
+          <Tooltip formatter={(v: number) => money(v)} />
+          <Bar dataKey="sum" name="Сумма" fill={C[0]} radius={[4, 4, 0, 0]} />
+        </BarChart>
+      </ChartCard>
+      <div className="grid-2">
+        <ChartCard title="По категориям">
+          <BarChart data={top(byCat.data)} layout="vertical" margin={{ left: 40 }}>
+            <XAxis type="number" tickFormatter={short} tick={{ fontSize: 11 }} />
+            <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 11 }} />
+            <Tooltip formatter={(v: number) => money(v)} />
+            <Bar dataKey="value" name="Сумма" fill={C[0]} radius={[0, 4, 4, 0]} />
+          </BarChart>
+        </ChartCard>
+        <ChartCard title="По направлениям">
+          <PieChart>
+            <Pie data={top(byDir.data)} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} label={(e) => e.name}>
+              {top(byDir.data).map((_, i) => (
+                <Cell key={i} fill={C[i % C.length]} />
+              ))}
+            </Pie>
+            <Tooltip formatter={(v: number) => money(v)} />
+          </PieChart>
+        </ChartCard>
+      </div>
+      <ChartCard title="Топ агентов">
+        <BarChart data={top(byAgent.data).slice(0, 8)}>
+          <CartesianGrid strokeDasharray="3 3" vertical={false} />
+          <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+          <YAxis tickFormatter={short} tick={{ fontSize: 11 }} width={60} />
+          <Tooltip formatter={(v: number) => money(v)} />
+          <Bar dataKey="value" name="Сумма" fill={C[1]} radius={[4, 4, 0, 0]} />
+        </BarChart>
+      </ChartCard>
+    </div>
+  );
+}
+
+function DemoSalesDashboard() {
   const [period, setPeriod] = useState('14 дней');
   const sold = db.orders.filter((o) => SOLD.includes(o.status));
   const sum = sold.reduce((s, o) => s + o.total, 0);
@@ -156,10 +305,11 @@ function FinanceDashboard() {
   const confirmed = db.payments.filter((p) => p.status === 'Подтверждена');
   const pending = db.payments.filter((p) => p.status !== 'Подтверждена');
   const debt = db.clients.reduce((s, c) => s + c.debt, 0);
+  const month = todayYmd().slice(0, 7);
   const days = Array.from({ length: 14 }, (_, i) => {
-    const d = new Date(2026, 11, i);
-    const k = d.toISOString().slice(0, 10);
-    return { day: `${d.getDate()}.12`, in: confirmed.filter((p) => p.date.slice(0, 10) === k).reduce((s, p) => s + p.amount, 0), out: db.expenses.filter((e) => e.date.slice(0, 10) === k).reduce((s, e) => s + e.amount, 0) };
+    const d = daysAgo(13 - i);
+    const k = ymd(d);
+    return { day: `${d.getDate()}.${d.getMonth() + 1}`, in: confirmed.filter((p) => ymd(new Date(p.date)) === k).reduce((s, p) => s + p.amount, 0), out: db.expenses.filter((e) => ymd(new Date(e.date)) === k).reduce((s, e) => s + e.amount, 0) };
   });
   const byMethod = db.paymentMethods.map((m) => ({ name: m.name, value: confirmed.filter((p) => p.method === m.name).reduce((s, p) => s + p.amount, 0) })).filter((x) => x.value);
   return (
@@ -169,7 +319,7 @@ function FinanceDashboard() {
         <Kpi label="Дебиторка клиентов" value={money(debt)} color="var(--danger)" />
         <Kpi label="Ждёт подтверждения" value={<Link to="/finance/approval">{money(pending.reduce((s, p) => s + p.amount, 0))}</Link>} sub={`${pending.length} оплат`} color="var(--warn)" />
         <Kpi label="В кассах" value={money(db.cashboxes.reduce((s, c) => s + c.balance, 0))} color="var(--ok)" />
-        <Kpi label="Расходы за месяц" value={money(db.expenses.reduce((s, e) => s + e.amount, 0))} />
+        <Kpi label="Расходы за месяц" value={money(db.expenses.filter((e) => ymd(new Date(e.date)).startsWith(month)).reduce((s, e) => s + e.amount, 0))} />
         <Kpi label="Долг поставщикам" value={money(Math.abs(db.suppliers.reduce((s, x) => s + x.balance, 0)))} />
       </div>
       <ChartCard title="Поступления и расходы по дням">
@@ -245,7 +395,7 @@ function GpsPage() {
 }
 
 function TracksPage() {
-  const [agent, setAgent] = useState([db.agents[0].name]);
+  const [agent, setAgent] = useState(db.agents[0] ? [db.agents[0].name] : []);
   const [day, setDay] = useState('2026-12-13');
   const a = db.agents.find((x) => x.name === agent[0]) ?? db.agents[0];
   const clients = db.clients.filter((c) => c.agent === a.name).slice(0, 12);
@@ -352,39 +502,13 @@ function AccessPage() {
   );
 }
 
-function LoginPage() {
-  const nav = useNavigate();
-  return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--nav)', padding: 16 }}>
-      <form className="card card-pad" style={{ width: 380, maxWidth: '100%', display: 'flex', flexDirection: 'column', gap: 14 }} onSubmit={(e) => (e.preventDefault(), nav('/dashboard'))}>
-        <div className="row">
-          <span className="rail-logo" style={{ margin: 0 }}>A</span>
-          <h1 style={{ fontSize: 22 }}>Agentify</h1>
-        </div>
-        <label className="field">
-          Логин
-          <input className="input" autoComplete="username" required />
-        </label>
-        <label className="field">
-          Пароль
-          <input className="input" type="password" autoComplete="current-password" required />
-        </label>
-        <button className="btn primary" type="submit">
-          Войти
-        </button>
-        <span className="small muted">Демо-режим: вход без проверки, данные вымышленные.</span>
-      </form>
-    </div>
-  );
-}
-
 export const miscPages: Record<string, () => ReactNode> = {
   '/dashboard': () => <SupervisorDashboard />,
   '/dashboard/sales': () => <SalesDashboard />,
   '/dashboard/finance': () => <FinanceDashboard />,
   '/gps': () => <GpsPage />,
   '/gps/tracks': () => <TracksPage />,
-  '/access': () => <AccessPage />,
+  '/access': () => (isServerMode() ? <AccessServerPage /> : <AccessPage />),
   '/notifications': () => (
     <ListPage
       def={{
@@ -418,4 +542,3 @@ export const miscPages: Record<string, () => ReactNode> = {
   ),
 };
 
-export { LoginPage };

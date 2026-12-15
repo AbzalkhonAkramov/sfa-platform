@@ -1,8 +1,10 @@
+import { api } from '@/api/client';
 // Карточки транзакций: оплата, рейс, визит, фотоотчёт, отказ.
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Printer, Truck, X } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { cashTransfer, paymentsApi } from '@/api/finance';
 import type { Row } from '@/components/types';
 import { DataTable } from '@/components/DataTable';
 import { Badge, Kpi, Modal, useToast } from '@/components/ui';
@@ -10,6 +12,9 @@ import { MapView } from '@/components/MapView';
 import { db, newId } from '@/mocks/db';
 import { dateTime, money } from '@/format';
 import { openPrint } from '@/lib/print';
+import { isServerMode } from '@/api/auth';
+import { errorText } from '@/api/http';
+import { printOrderIds, tripsApi } from '@/api/orders';
 
 const Back = ({ to }: { to: string }) => {
   const nav = useNavigate();
@@ -42,8 +47,10 @@ const orderLink = (code?: string) => {
 const payHistory = (p: Row): Row[] =>
   p.history ?? [
     { at: p.createdAt ?? p.date, action: 'Создана', by: `${p.collector} (${p.collectorRole})` },
-    ...(p.status === 'Подтверждена' && p.collectorRole !== 'Кассир' ? [{ at: p.confirmedAt ?? p.date, action: 'Подтверждена кассиром', by: 'Кассир' }] : []),
+    // подтверждение остаётся в истории и после аннулирования (по отметке времени, а не по текущему статусу)
+    ...((p.confirmedAt || p.status === 'Подтверждена') && p.collectorRole !== 'Кассир' ? [{ at: p.confirmedAt ?? p.date, action: 'Подтверждена кассиром', by: p.confirmedBy || 'Кассир' }] : []),
     ...(p.status === 'Отклонена' ? [{ at: p.date, action: 'Отклонена', by: 'Кассир' }] : []),
+    ...(p.status === 'Аннулирована' ? [{ at: p.cancelledAt ?? p.date, action: 'Аннулирована', by: '' }] : []),
   ];
 
 export function PaymentViewPage() {
@@ -52,10 +59,31 @@ export function PaymentViewPage() {
   const qc = useQueryClient();
   const [, force] = useState(0);
   const [ask, setAsk] = useState<'confirm' | 'reject' | 'cancel' | null>(null);
+  const server = isServerMode();
+  const loaded = useQuery({ queryKey: ['payments', 'one', id], queryFn: () => paymentsApi.get(id!), enabled: server && !!id });
   const p = db.payments.find((x) => x.id === id);
-  if (!p) return <div className="empty">Оплата не найдена</div>;
+  if (server && loaded.isLoading) return <div className="empty">Загрузка…</div>;
+  if (!p) return <div className="empty">{loaded.error ? errorText(loaded.error) : 'Оплата не найдена'}</div>;
   const client = db.clients.find((c) => c.name === p.client);
-  const act = (kind: 'confirm' | 'reject' | 'cancel') => {
+  // сервер: касса оплаты или первая активная — кассир может перенести в другую правкой оплаты
+  const confirmBox = p.cashbox || db.cashboxes.find((c) => c.active !== false)?.name;
+  const act = async (kind: 'confirm' | 'reject' | 'cancel') => {
+    if (server) {
+      try {
+        const r = await paymentsApi.action(p.id, kind, kind === 'confirm' ? confirmBox : undefined);
+        qc.invalidateQueries({ queryKey: ['payments'] });
+        qc.invalidateQueries({ queryKey: ['cashboxes'] });
+        // баланс клиента изменился на сервере — обновить кэш клиентов (карточка читает его синхронно)
+        await api.list('clients').catch(() => undefined);
+        qc.invalidateQueries({ queryKey: ['clients'] });
+        toast(`Оплата ${r.code}: ${String(r.status).toLowerCase()}`);
+      } catch (e) {
+        toast(errorText(e));
+      }
+      setAsk(null);
+      force((x) => x + 1);
+      return;
+    }
     const status = kind === 'confirm' ? 'Подтверждена' : kind === 'reject' ? 'Отклонена' : 'Аннулирована';
     const at = new Date().toISOString();
     p.history = [...payHistory(p), { at, action: status, by: 'Администратор' }];
@@ -66,7 +94,7 @@ export function PaymentViewPage() {
     force((x) => x + 1);
   };
   const TEXT = {
-    confirm: ['Подтвердить получение денег?', `${money(p.amount)} сум поступят в кассу «${p.cashbox || 'Основная касса'}», долг клиента уменьшится.`],
+    confirm: ['Подтвердить получение денег?', `${money(p.amount)} сум поступят в кассу «${server ? confirmBox ?? '—' : p.cashbox || 'Основная касса'}», долг клиента уменьшится.`],
     reject: ['Отклонить оплату?', 'Деньги не поступят в кассу, долг клиента не изменится. Сотрудник увидит отказ в приложении.'],
     cancel: ['Аннулировать оплату?', 'Оплата будет сторнирована: сумма уйдёт из кассы, долг клиента вернётся. Запись останется в истории.'],
   } as const;
@@ -180,7 +208,20 @@ export function TripViewPage() {
     qc.invalidateQueries({ queryKey: ['trips'] });
     force((x) => x + 1);
   };
-  const free = db.orders.filter((o) => !o.tripId && ['Новый', 'Отгружен'].includes(o.status));
+  const server = isServerMode();
+  // на сервере в рейс попадают только отгруженные заказы
+  const free = db.orders.filter((o) => !o.tripId && (server ? ['Отгружен', 'Доставлен'] : ['Новый', 'Отгружен']).includes(o.status));
+  const serverSet = async (ids: string[], msg: string) => {
+    try {
+      await tripsApi.setOrders(t.id, ids);
+      qc.invalidateQueries({ queryKey: ['orders'] });
+      recalc();
+      toast(msg);
+    } catch (e) {
+      toast(errorText(e));
+    }
+  };
+  const print = (kind: 'load-sheet' | 'expeditor-sheet', extra: Record<string, any> = {}) => printOrderIds(kind, orders.map((o) => o.id), extra);
   const points = orders
     .map((o) => {
       const c = db.clients.find((x) => x.id === o.clientId);
@@ -199,10 +240,10 @@ export function TripViewPage() {
           <Badge>{t.status}</Badge>
         </div>
         <div className="row">
-          <button className="btn" onClick={() => openPrint('load-sheet', orders.map((o) => o.id), { title: `Загрузочный лист: рейс ${t.code}` })} disabled={!orders.length}>
+          <button className="btn" onClick={() => print('load-sheet', { title: `Загрузочный лист: рейс ${t.code}` })} disabled={!orders.length}>
             <Printer size={16} /> Загрузочный лист
           </button>
-          <button className="btn" onClick={() => openPrint('expeditor-sheet', orders.map((o) => o.id))} disabled={!orders.length}>
+          <button className="btn" onClick={() => print('expeditor-sheet')} disabled={!orders.length}>
             <Printer size={16} /> Лист экспедитора
           </button>
           {t.status === 'Загружается' && (
@@ -213,7 +254,17 @@ export function TripViewPage() {
           {TRIP_NEXT[t.status] && (
             <button
               className="btn primary"
-              onClick={() => {
+              onClick={async () => {
+                if (server) {
+                  try {
+                    await tripsApi.update(t.id, { status: TRIP_NEXT[t.status] });
+                    recalc();
+                    toast(`Рейс ${t.code}: ${TRIP_NEXT[t.status]}`);
+                  } catch (e) {
+                    toast(errorText(e));
+                  }
+                  return;
+                }
                 t.status = TRIP_NEXT[t.status];
                 recalc();
                 toast(`Рейс ${t.code}: ${t.status}`);
@@ -265,6 +316,7 @@ export function TripViewPage() {
                     className="btn sm ghost"
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (server) return serverSet(orders.filter((x) => x.id !== r.id).map((x) => x.id), 'Заказ убран из рейса');
                       const o = db.orders.find((x) => x.id === r.id)!;
                       Object.assign(o, { tripId: undefined, tripCode: undefined, tripSeq: undefined });
                       recalc();
@@ -280,6 +332,10 @@ export function TripViewPage() {
         />
       </div>
       {adding && <AddOrdersModal free={free} onClose={() => setAdding(false)} onAdd={(ids) => {
+        if (server) {
+          setAdding(false);
+          return void serverSet([...orders.map((o) => o.id), ...ids], `Добавлено заказов: ${ids.length}`);
+        }
         let seq = orders.length;
         db.orders.filter((o) => ids.includes(o.id)).forEach((o) => Object.assign(o, { tripId: t.id, tripCode: t.code, tripSeq: ++seq, expeditor: t.expeditor }));
         setAdding(false);
@@ -472,8 +528,20 @@ export function CashTransferModal({ onClose }: { onClose: () => void }) {
           <button
             className="btn primary"
             disabled={!!err || sum <= 0}
-            onClick={() => {
+            onClick={async () => {
               const dst = boxes.find((b) => b.id === to)!;
+              if (isServerMode()) {
+                try {
+                  await cashTransfer(src!.name, dst.name, sum, comment);
+                  qc.invalidateQueries({ queryKey: ['cashboxes'] });
+                  qc.invalidateQueries({ queryKey: ['cashTransfers'] });
+                  toast(`Переведено ${money(sum)} сум: ${src!.name} → ${dst.name}`);
+                  onClose();
+                } catch (e) {
+                  toast(errorText(e));
+                }
+                return;
+              }
               src!.balance -= sum;
               dst.balance += sum;
               db.cashTransfers = [{ id: newId('ct'), date: new Date().toISOString(), from: src!.name, to: dst.name, amount: sum, comment }, ...(db.cashTransfers ?? [])];

@@ -10,20 +10,24 @@ import { FormModal } from '@/components/Form';
 import { MapView } from '@/components/MapView';
 import { db, newId, ORDER_KINDS, ORDER_STATUSES } from '@/mocks/db';
 import { options, useMutate } from '@/api/client';
-import { dateTime, downloadCsv, money } from '@/format';
-import { openPrint, type PrintKind } from '@/lib/print';
+import { dateTime, downloadCsv, money, localInput, localDay } from '@/format';
+import { type PrintKind } from '@/lib/print';
 import { RejectDetail } from './details';
 import { ordersImport, returnsImport, statusesImport } from './importSpecs';
 import { downloadTemplate } from '@/lib/files';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isServerMode } from '@/api/auth';
+import { errorText } from '@/api/http';
+import { actionFor, ordersApi, printOrderIds } from '@/api/orders';
 
 
 // ---------- служебные действия по заказам ----------
 const pickOrders = (rows: Row[], sel: string[]) => (sel.length ? rows.filter((r) => sel.includes(r.id)) : rows).slice(0, 200);
 function printOrders(kind: PrintKind, rows: Row[], sel: string[]) {
-  openPrint(kind, pickOrders(rows, sel).map((r) => r.id));
+  printOrderIds(kind, pickOrders(rows, sel).map((r) => r.id));
 }
-function export1c(orders: Row[]) {
+async function export1c(orders: Row[]) {
+  if (isServerMode()) await ordersApi.withLines(orders.map((o) => o.id));
   const ids = new Set(orders.map((o) => o.id));
   const byId = new Map(orders.map((o) => [o.id, o]));
   downloadCsv(
@@ -47,7 +51,8 @@ export function logStatus(o: Row, status: string) {
   if (status === 'Отменён') o.cancelledAt = o.updatedAt;
   if (status === 'Доставлен') o.deliveredAt = o.updatedAt;
 }
-const logMany = (ids: string[], status: string) => db.orders.filter((o) => ids.includes(o.id)).forEach((o) => logStatus(o, status));
+// в серверном режиме историю статусов пишет сервер
+const logMany = (ids: string[], status: string) => !isServerMode() && db.orders.filter((o) => ids.includes(o.id)).forEach((o) => logStatus(o, status));
 function cashIn(rows: Row[], v: Record<string, any>) {
   rows.forEach((o, i) => {
     const amount = v.mode === 'Остаток долга по заказу' ? o.debtLeft || 0 : Math.abs(o.total);
@@ -90,9 +95,11 @@ function StatusCell({ order }: { order: Row }) {
   const apply = (a: string) => {
     const status = a === 'Одобрить' ? 'Новый' : a === 'Отклонить' ? 'Отклонён' : a;
     const real = db.orders.find((o) => o.id === order.id);
-    if (real) logStatus(real, status);
-    m.update.mutate({ id: order.id, patch: { status, ...(a === 'Одобрить' ? { violation: '' } : {}) } });
-    toast(`${order.code}: ${status}`);
+    if (real && !isServerMode()) logStatus(real, status);
+    m.update
+      .mutateAsync({ id: order.id, patch: { status, ...(a === 'Одобрить' ? { violation: '' } : {}) } })
+      .then(() => toast(`${order.code}: ${status}`))
+      .catch((e) => toast(errorText(e)));
   };
   const run = (a: string) => {
     if (a === 'Открыть заказ') return nav(`/orders/${order.id}`);
@@ -142,7 +149,15 @@ function StatusCell({ order }: { order: Row }) {
           def={{ title: `${order.code}: дата отгрузки`, fields: [{ key: 'shipDate', label: 'Дата отгрузки', type: 'date', required: true }] }}
           initial={{ shipDate: String(order.shipDate ?? '').slice(0, 10) }}
           onClose={() => setShipDate(false)}
-          onSave={(v) => (m.update.mutate({ id: order.id, patch: { shipDate: v.shipDate } }), setShipDate(false), toast('Дата отгрузки изменена'))}
+          onSave={async (v) => {
+            try {
+              await m.update.mutateAsync({ id: order.id, patch: { shipDate: v.shipDate } });
+              setShipDate(false);
+              toast('Дата отгрузки изменена');
+            } catch (e) {
+              toast(errorText(e));
+            }
+          }}
         />
       )}
     </div>
@@ -285,10 +300,13 @@ const ordersDef: ListDef = {
         { key: 'method', label: 'Способ оплаты', type: 'select', options: () => options('paymentMethods'), required: true, default: 'Наличные' },
         { key: 'mode', label: 'Сумма', type: 'select', options: ['Остаток долга по заказу', 'Полная сумма заказа'], default: 'Полная сумма заказа' },
       ],
-      patchFrom: () => ({}),
-      onRun: (_ids, rows, v) => cashIn(rows, v!),
+      // сервер: оплаты создаются через массовое действие адаптера заказов (ошибка покажется уведомлением)
+      patchFrom: (v) => (isServerMode() ? { __cashIn: v } : {}),
+      onRun: (_ids, rows, v) => {
+        if (!isServerMode()) cashIn(rows, v!);
+      },
     },
-    { label: 'Собрать заказ (общий итог)', onRun: (ids) => openPrint('load-sheet', ids, { title: 'Сборка заказов: общий итог' }) },
+    { label: 'Собрать заказ (общий итог)', onRun: (ids) => printOrderIds('load-sheet', ids, { title: 'Сборка заказов: общий итог' }) },
     { label: 'Показать на карте', onRun: (ids) => showOnMap(ids) },
   ],
   pageSize: 20,
@@ -325,29 +343,42 @@ function ClientPicker({ onPick }: { onPick: (c: Row) => void }) {
 
 const toDocLines = (orderId: string): DocLine[] =>
   db.orderLines
-    .filter((l) => l.orderId === orderId)
+    .filter((l) => l.orderId === orderId && !l.bonus)
     .map((l) => {
       const p = db.products.find((x) => x.id === l.productId)!;
       const blocks = Math.trunc(l.qty / p.inBlock);
       return { productId: p.id, name: p.name, category: p.category, price: l.price, blocks, qty: l.qty - blocks * p.inBlock, inBlock: p.inBlock, discount: l.discount ?? 0, stock: db.stock.find((s) => s.productId === p.id)?.available ?? 0 };
     });
 
+/** Серверный режим: заказ со строками подгружается с сервера в кэш `db`. */
+function useServerOrder(id?: string | null) {
+  const server = isServerMode();
+  const q = useQuery({ queryKey: ['orders', 'one', id], queryFn: () => ordersApi.get(id!), enabled: server && !!id });
+  return { loading: server && !!id && q.isLoading, error: q.error, refetch: q.refetch };
+}
+const firstName = (coll: string) => (db[coll] ?? []).find((r) => r.active !== false)?.name;
+
 export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: { kind?: string; editId?: string }) {
   const [params] = useSearchParams();
+  const loaded = useServerOrder(editId ?? params.get('copy'));
   const source = db.orders.find((o) => o.id === (editId ?? params.get('copy')));
   const kind = source?.kind ?? kindProp;
   const [client, setClient] = useState<Row | null>(() => db.clients.find((c) => c.id === (source?.clientId ?? params.get('client'))) ?? null);
   const nav = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
-  if (editId && !source) return <div className="empty">Заказ не найден</div>;
+  if (loaded.loading) return <div className="empty">Загрузка…</div>;
+  if (editId && !source) return <div className="empty">{loaded.error ? errorText(loaded.error) : 'Заказ не найден'}</div>;
   if (editId && source && !['Новый', 'На одобрении'].includes(source.status)) return <div className="empty">Заказ в статусе «{source.status}» редактировать нельзя — сначала верните его в «Новый».</div>;
   if (!client) return <ClientPicker onPick={setClient} />;
   const agent = db.agents.find((a) => a.name === client.agent);
   const title = editId ? `Редактирование ${source!.code}` : source ? `Копия ${source.code}` : kind === 'Продажа' ? 'Новый заказ' : kind === 'Обмен' ? 'Новый обмен' : 'Возврат с полки';
   const base = source
-    ? { orderedAt: editId ? String(source.orderedAt).slice(0, 16) : new Date().toISOString().slice(0, 16), shipDate: editId ? String(source.shipDate ?? '').slice(0, 10) : '', agent: source.agent, priceType: source.priceType, direction: source.direction, warehouse: source.warehouse, paymentMethod: source.paymentMethod, bonus: 'Авто бонус', tag: source.tag, comment: source.comment }
-    : { orderedAt: new Date().toISOString().slice(0, 16), agent: client.agent, priceType: 'Продажа', direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction)?.name, paymentMethod: 'Наличные', bonus: 'Авто бонус' };
+    ? { orderedAt: editId ? localInput(source.orderedAt) : localInput(), shipDate: editId ? localDay(source.shipDate) : '', agent: source.agent, priceType: source.priceType, direction: source.direction, warehouse: source.warehouse, paymentMethod: source.paymentMethod, bonus: 'Авто бонус', tag: source.tag, comment: source.comment }
+    : isServerMode()
+      ? // на сервере — только существующие значения справочников; пустое поле сервер заполнит сам
+        { orderedAt: localInput(), agent: client.agent, priceType: client.priceType || firstName('priceTypes'), direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction && w.kind !== 'Брак')?.name, paymentMethod: firstName('paymentMethods'), bonus: 'Без бонуса' }
+      : { orderedAt: localInput(), agent: client.agent, priceType: 'Продажа', direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction)?.name, paymentMethod: 'Наличные', bonus: 'Авто бонус' };
   return (
     <DocumentEditor
       title={`${title} · ${client.name}`}
@@ -396,7 +427,20 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
           </>
         );
       }}
-      onSubmit={(label, { values, lines, total }) => {
+      onSubmit={async (label, { values, lines, total }) => {
+        if (isServerMode()) {
+          try {
+            const saved = await ordersApi.save(kind, client, values, lines, editId, editId ? undefined : source?.id);
+            qc.invalidateQueries({ queryKey: ['orders'] });
+            const pending = saved.status === 'На одобрении';
+            toast(pending ? `Заказ ${saved.code} сохранён и отправлен на одобрение: ${saved.violation}` : `Заказ ${saved.code} сохранён`);
+            if (editId || label === 'Сохранить') nav(`/orders/${saved.id}`);
+            else setClient(null);
+          } catch (e) {
+            toast(errorText(e));
+          }
+          return;
+        }
         const violation = kind === 'Продажа' && client.debt + total > client.creditLimit;
         const mkLines = (orderId: string) =>
           lines.forEach((l) => db.orderLines.push({ id: newId('ol'), orderId, product: l.name, productId: l.productId, price: l.price, blocks: l.blocks, qty: l.blocks * l.inBlock + l.qty, discount: l.discount, sum: Math.round(l.price * (l.blocks * l.inBlock + l.qty) * (1 - l.discount / 100)), bonus: false }));
@@ -467,19 +511,36 @@ export function OrderViewPage() {
   const nav = useNavigate();
   const toast = useToast();
   const m = useMutate('orders');
+  const qc = useQueryClient();
   const [, force] = useState(0);
+  const loaded = useServerOrder(id);
+  const server = isServerMode();
   const o = db.orders.find((x) => x.id === id);
-  if (!o) return <div className="empty">Заказ не найден</div>;
+  if (loaded.loading) return <div className="empty">Загрузка…</div>;
+  if (!o) return <div className="empty">{loaded.error ? errorText(loaded.error) : 'Заказ не найден'}</div>;
   const action = params.get('action');
   const closeAction = () => setParams({}, { replace: true });
   const lines = db.orderLines.filter((l) => l.orderId === o.id);
   const payments = db.payments.filter((p) => p.order === o.code);
   const refresh = (msg: string) => {
-    m.update.mutate({ id: o.id, patch: {} });
+    if (server) qc.invalidateQueries({ queryKey: ['orders'] });
+    else m.update.mutate({ id: o.id, patch: {} });
     force((x) => x + 1);
     toast(msg);
   };
+  /** Серверная операция: при ошибке — сообщение, при успехе — обновление страницы. */
+  const run = async (fn: () => Promise<unknown>, msg: string) => {
+    try {
+      await fn();
+      refresh(msg);
+      return true;
+    } catch (e) {
+      toast(errorText(e));
+      return false;
+    }
+  };
   const setStatus = (st: string) => {
+    if (server) return run(() => ordersApi.action(o.id, actionFor(o.status, st)), `Статус: ${st}`);
     logStatus(o, st);
     Object.assign(o, { status: st, violation: st === 'Новый' ? '' : o.violation });
     refresh(`Статус: ${st}`);
@@ -492,7 +553,8 @@ export function OrderViewPage() {
     ['Создал', o.createdBy],
     ['Источник', o.source],
     ['Дата заявки', dateTime(o.orderedAt)],
-    ['Дата отгрузки', dateTime(o.shipDate)],
+    ['Дата отгрузки (план)', dateTime(o.shipDate)] as [string, ReactNode],
+    ...(o.shippedAt ? [['Отгружен (факт)', dateTime(o.shippedAt)] as [string, ReactNode]] : []),
     ['Направление', o.direction],
     ['Склад', o.warehouse],
     ['Тип цены', o.priceType],
@@ -521,9 +583,9 @@ export function OrderViewPage() {
             label="Печать"
             icon={<Printer size={16} />}
             items={[
-              { label: 'Накладная', onClick: () => openPrint('invoice', [o.id]) },
-              { label: 'Загрузочный лист', onClick: () => openPrint('load-sheet', [o.id]) },
-              { label: 'Лист экспедитора', onClick: () => openPrint('expeditor-sheet', [o.id]) },
+              { label: 'Накладная', onClick: () => printOrderIds('invoice', [o.id]) },
+              { label: 'Загрузочный лист', onClick: () => printOrderIds('load-sheet', [o.id]) },
+              { label: 'Лист экспедитора', onClick: () => printOrderIds('expeditor-sheet', [o.id]) },
             ]}
           />
           <button className="btn" onClick={() => setParams({ action: 'quick' })}>
@@ -542,7 +604,7 @@ export function OrderViewPage() {
       </div>
       {o.status === 'На одобрении' && (
         <div className="alert warn">
-          Нарушение: <strong>{o.violation}</strong>. Баланс клиента {money(o.clientBalance)} сум. Одобрите или отклоните заказ.
+          Нарушения: <strong>{o.violation || '—'}</strong>. Баланс клиента {money(o.clientBalance)} сум. Одобрите или отклоните заказ.
         </div>
       )}
       <div className="grid-2">
@@ -615,19 +677,32 @@ export function OrderViewPage() {
           }}
           initial={{ shipDate: String(o.shipDate ?? '').slice(0, 10), expeditor: o.expeditor, subStatus: o.subStatus, tag: o.tag, comment: o.comment }}
           onClose={closeAction}
-          onSave={(v) => {
+          onSave={async (v) => {
+            if (server) {
+              if (await run(() => ordersApi.patch(o.id, v), 'Сохранено')) closeAction();
+              return;
+            }
             Object.assign(o, v, { updatedAt: new Date().toISOString() });
             closeAction();
             refresh('Сохранено');
           }}
         />
       )}
-      {action === 'partial' && <PartialReturnModal order={o} onClose={closeAction} onDone={() => (closeAction(), refresh('Частичный возврат оформлен'))} />}
+      {action === 'partial' && (
+        <PartialReturnModal
+          order={o}
+          onClose={closeAction}
+          onServer={async (items, comment) => {
+            if (await run(() => ordersApi.action(o.id, 'partial_return', { lines: items, comment }), 'Частичный возврат оформлен')) closeAction();
+          }}
+          onDone={() => (closeAction(), refresh('Частичный возврат оформлен'))}
+        />
+      )}
     </div>
   );
 }
 
-function PartialReturnModal({ order, onClose, onDone }: { order: Row; onClose: () => void; onDone: () => void }) {
+function PartialReturnModal({ order, onClose, onDone, onServer }: { order: Row; onClose: () => void; onDone: () => void; onServer: (items: { line_id: string; qty: number }[], comment: string) => void }) {
   const lines = db.orderLines.filter((l) => l.orderId === order.id);
   const [ret, setRet] = useState<Record<string, number>>({});
   const [reason, setReason] = useState(db.returnReasons[0]?.name ?? '');
@@ -647,6 +722,10 @@ function PartialReturnModal({ order, onClose, onDone }: { order: Row; onClose: (
             className="btn primary"
             disabled={!qty}
             onClick={() => {
+              if (isServerMode()) {
+                const items = lines.filter((l) => ret[l.id]).map((l) => ({ line_id: l.id, qty: ret[l.id] }));
+                return onServer(items, `Частичный возврат: ${qty} шт (${reason})`);
+              }
               lines.forEach((l) => {
                 const r = ret[l.id] ?? 0;
                 if (r) l.ret = (l.ret ?? 0) + r;

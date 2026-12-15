@@ -1,4 +1,6 @@
 import { useState, type ReactNode } from 'react';
+import { isServerMode } from '@/api/auth';
+import { fieldServerPages } from './field';
 import type { Column, Row } from '@/components/types';
 import { ImportModal, ListPage } from '@/pages/ListPage';
 import { toNumber } from '@/lib/files';
@@ -179,7 +181,7 @@ function AuditDailyPage() {
   );
 }
 
-export const plansAuditPages: Record<string, () => ReactNode> = {
+const mockAuditPages: Record<string, () => ReactNode> = {
   '/plans/results': () => (
     <ListPage
       def={{
@@ -419,3 +421,7 @@ export const plansAuditPages: Record<string, () => ReactNode> = {
     />
   ),
 };
+
+export const plansAuditPages: Record<string, () => ReactNode> = Object.fromEntries(
+  Object.entries(mockAuditPages).map(([path, page]) => [path, () => (isServerMode() && fieldServerPages[path] ? fieldServerPages[path]() : page())]),
+);

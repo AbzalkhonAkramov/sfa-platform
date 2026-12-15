@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Send } from 'lucide-react';
+import { TelegramLinkModal } from '@/components/TelegramLink';
+import { isServerMode } from '@/api/auth';
 import type { FormDef, ListDef, Row } from '@/components/types';
 import { ListPage } from '@/pages/ListPage';
 import { DataTable } from '@/components/DataTable';
@@ -123,6 +125,7 @@ const clientsDef: ListDef = {
   createLabel: 'Добавить клиента',
   activeToggle: true,
   importExcel: true,
+  importServer: 'clients',
   extraButtons: [
     { label: 'Неподтверждённые', href: '/clients/pending' },
     {
@@ -165,6 +168,7 @@ function ClientViewPage() {
   const m = useMutate('clients');
   const [tab, setTab] = useState('Профиль');
   const [edit, setEdit] = useState(false);
+  const [tg, setTg] = useState(false);
   const c = db.clients.find((x) => x.id === id);
   if (!c) return <div className="empty">Клиент не найден</div>;
   const orders = db.orders.filter((o) => o.clientId === c.id);
@@ -187,6 +191,11 @@ function ClientViewPage() {
           {c.status === 'pending' && <Badge color="orange">Ждёт проверки</Badge>}
         </div>
         <div className="row">
+          {isServerMode() && (
+            <button className="btn" onClick={() => setTg(true)}>
+              <Send size={14} /> Telegram
+            </button>
+          )}
           <button className="btn" onClick={() => nav('/orders/new')}>
             Новый заказ
           </button>
@@ -268,6 +277,7 @@ function ClientViewPage() {
           <DataTable columns={[{ key: 'code', title: 'Код' }, { key: 'type', title: 'Тип' }, { key: 'serial', title: 'Серийный №' }, { key: 'installedAt', title: 'Установлено', kind: 'date' }, { key: 'status', title: 'Статус', kind: 'status' }]} rows={db.equipment.filter((e) => e.client === c.name)} />
         )}
       </div>
+      {tg && <TelegramLinkModal partyType="client" partyId={c.id} name={c.name} onClose={() => setTg(false)} />}
       {edit && (
         <FormModal
           def={clientForm}
@@ -303,7 +313,7 @@ function ClientsMapPage() {
 }
 
 function RoutesPage() {
-  const [agent, setAgent] = useState<string[]>([db.agents[0].name]);
+  const [agent, setAgent] = useState<string[]>(db.agents[0] ? [db.agents[0].name] : []);
   const list = db.clients.filter((c) => agent.includes(c.agent));
   const pts = list.map((c, i) => ({ id: c.id, lat: c.lat, lng: c.lng, label: `${i + 1}. ${c.name}`, sub: c.day }));
   return (
@@ -332,7 +342,7 @@ export const clientsPages: Record<string, () => ReactNode> = {
         title: 'Неподтверждённые клиенты',
         sub: 'Точки, добавленные агентами из приложения. После проверки становятся активными.',
         collection: 'clients',
-        tabs: [{ title: 'Ждут проверки', filter: (r: Row) => r.status === 'pending' }],
+        tabs: [{ title: 'Ждут проверки', filter: (r: Row) => r.status === 'pending' && r.active !== false }],
         columns: [
           { key: 'name', title: 'Название', link: (r) => `/clients/${r.id}` },
           { key: 'agent', title: 'Добавил агент' },
@@ -343,7 +353,7 @@ export const clientsPages: Record<string, () => ReactNode> = {
         ],
         bulk: [
           { label: 'Подтвердить', patch: { status: 'active' } },
-          { label: 'Отклонить', remove: true },
+          { label: 'Отклонить (деактивировать)', patch: { active: false }, confirm: 'Деактивировать выбранных клиентов? Они пропадут из маршрута агента; история заказов сохранится.' },
         ],
       }}
     />

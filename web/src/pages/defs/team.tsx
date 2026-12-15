@@ -7,6 +7,10 @@ import { DataTable } from '@/components/DataTable';
 import { db } from '@/mocks/db';
 import { options } from '@/api/client';
 import { money } from '@/format';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { isServerMode } from '@/api/auth';
+import { errorText } from '@/api/http';
+import { SERVER_CFG_SECTIONS, diff, flatten, mobileApi } from '@/api/mobile';
 
 // ---------- конфигурация мобильного приложения агента (13 разделов, ТЗ §13.2) ----------
 const CONFIG_SECTIONS: { title: string; fields: FieldDef[] }[] = [
@@ -180,8 +184,88 @@ function AppConfigModal({ agent, onClose }: { agent: string; onClose: () => void
   );
 }
 
+/** Серверные настройки приложения: общие (agentId не задан) или переопределения для агента. */
+export function ServerAppConfigModal({ agentId, agent, onClose }: { agentId?: string; agent?: string; onClose: () => void }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [sec, setSec] = useState(0);
+  const [v, setV] = useState<Record<string, any> | null>(null);
+  const [saving, setSaving] = useState(false);
+  const global = useQuery({ queryKey: ['app-config', null], queryFn: () => mobileApi.config() });
+  const own = useQuery({ queryKey: ['app-config', agentId], queryFn: () => mobileApi.config(agentId), enabled: !!agentId });
+  const devices = useQuery({ queryKey: ['mobile-devices'], queryFn: mobileApi.devices, enabled: !!agentId });
+  const eff = agentId ? own.data?.effective : global.data?.effective;
+  const base = agentId ? global.data?.effective : global.data?.defaults;
+  if (v === null && eff) setV(flatten(eff));
+  const dev = devices.data?.find((d) => d.employee_id === agentId);
+  return (
+    <Modal
+      wide
+      title={agentId ? `Настройки приложения · ${agent}` : 'Настройки приложения · все агенты'}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>
+            Отмена
+          </button>
+          <button
+            className="btn primary"
+            disabled={!v || !base || saving}
+            onClick={async () => {
+              setSaving(true);
+              try {
+                await mobileApi.save(diff(v!, base!), agentId);
+                qc.invalidateQueries({ queryKey: ['app-config'] });
+                toast('Настройки сохранены — агенты получат их при следующей синхронизации');
+                onClose();
+              } catch (e) {
+                toast(errorText(e));
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            Сохранить
+          </button>
+        </>
+      }
+    >
+      <div className="alert info" style={{ marginBottom: 12 }}>
+        {agentId
+          ? 'Здесь задаются отличия для этого агента; остальные значения берутся из общих настроек.'
+          : 'Общие настройки для всех агентов. Для отдельного агента их можно переопределить в его строке.'}
+        {dev && (
+          <div className="small" style={{ marginTop: 6 }}>
+            Устройство: {dev.device ?? '—'}, версия {dev.app_version ?? '—'}, последняя синхронизация{' '}
+            {new Date(dev.last_sync_at).toLocaleString('ru-RU')}, не отправлено документов: {dev.pending}
+          </div>
+        )}
+      </div>
+      {!v ? (
+        <div className="muted">Загрузка…</div>
+      ) : (
+        <div className="settings">
+          <nav className="settings-nav" style={{ width: 200, position: 'static' }}>
+            {SERVER_CFG_SECTIONS.map((s, i) => (
+              <a key={s.title} href="#" className={i === sec ? 'active' : ''} onClick={(e) => (e.preventDefault(), setSec(i))}>
+                {s.title}
+              </a>
+            ))}
+          </nav>
+          <div className="settings-body">
+            <FieldGrid fields={SERVER_CFG_SECTIONS[sec].fields} values={v} set={(k, val) => setV((s) => ({ ...s, [k]: val }))} />
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 function AgentsPage() {
   const [cfg, setCfg] = useState<string | null>(null);
+  const [cfgRow, setCfgRow] = useState<Row | null>(null);
+  const [globalCfg, setGlobalCfg] = useState(false);
+  const server = isServerMode();
   const def: ListDef = {
     title: 'Агенты',
     collection: 'agents',
@@ -196,7 +280,7 @@ function AgentsPage() {
       { key: 'lastSync', title: 'Последняя синхронизация', kind: 'datetime' },
       { key: 'device', title: 'Устройство', hidden: true },
       { key: 'appVersion', title: 'Версия', hidden: true },
-      { key: 'cfg', title: '', render: (r) => <button className="btn sm" onClick={(e) => (e.stopPropagation(), setCfg(r.name))}>Приложение</button> },
+      { key: 'cfg', title: '', render: (r) => <button className="btn sm" onClick={(e) => (e.stopPropagation(), server ? setCfgRow(r) : setCfg(r.name))}>Приложение</button> },
     ],
     filters: [{ key: 'kind', label: 'Тип' }, { key: 'direction', label: 'Направление' }, { key: 'supervisor', label: 'Супервайзер' }],
     create: {
@@ -215,6 +299,7 @@ function AgentsPage() {
       ],
     },
     createLabel: 'Добавить агента',
+    extraButtons: server ? [{ label: 'Настройки приложения', onClick: () => setGlobalCfg(true) }] : undefined,
     editable: true,
     activeToggle: true,
     bulk: [
@@ -228,6 +313,8 @@ function AgentsPage() {
     <>
       <ListPage def={def} />
       {cfg && <AppConfigModal agent={cfg} onClose={() => setCfg(null)} />}
+      {cfgRow && <ServerAppConfigModal agentId={cfgRow.id} agent={cfgRow.name} onClose={() => setCfgRow(null)} />}
+      {globalCfg && <ServerAppConfigModal onClose={() => setGlobalCfg(false)} />}
     </>
   );
 }

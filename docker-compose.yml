@@ -1,0 +1,70 @@
+# `docker compose up -d --build` — всё: база, сервер, веб (http://localhost:5180) и Telegram-бот.
+# `docker compose up -d db` — только база (для разработки с uvicorn и vite локально).
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: agentify
+      POSTGRES_USER: agentify
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentify}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentify -d agentify"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build: ./backend
+    image: agentify-backend
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentify:${POSTGRES_PASSWORD:-agentify}@db:5432/agentify
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - media:/app/var/media
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  web:
+    build: ./web
+    image: agentify-web
+    ports:
+      - "127.0.0.1:5180:80"
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Telegram-бот (long polling). Без TELEGRAM_BOT_TOKEN в backend/.env просто ждёт. Ровно один экземпляр.
+  bot:
+    image: agentify-backend  # тот же образ, что у api
+    command: ["python", "-m", "app.modules.telegram.worker"]
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentify:${POSTGRES_PASSWORD:-agentify}@db:5432/agentify
+    depends_on:
+      api:
+        condition: service_healthy  # миграции применяет api
+
+volumes:
+  pgdata:
+  media:

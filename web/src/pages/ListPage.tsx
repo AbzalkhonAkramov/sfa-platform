@@ -4,11 +4,14 @@ import { Columns3, Download, Plus, Search, Upload } from 'lucide-react';
 import { ColumnSettingsModal, useColumnSettings } from '@/components/ColumnSettings';
 import type { FieldDef, ListDef, Row } from '@/components/types';
 import { downloadTemplate, parseCsv, readText, toNumber } from '@/lib/files';
+import { errorText } from '@/api/http';
 import { DataTable } from '@/components/DataTable';
 import { FormModal } from '@/components/Form';
 import { Dropdown, Kpi, Modal, MultiSelect, PageHeader, SplitButton, Tabs, useToast } from '@/components/ui';
 import { useList, useMutate } from '@/api/client';
-import { date, dateTime, downloadCsv, money } from '@/format';
+import { date, dateTime, downloadCsv, money, localDay } from '@/format';
+import { ServerImportModal } from '@/components/ServerImport';
+import { isServerMode } from '@/api/auth';
 
 function plain(v: any, kind?: string) {
   if (kind === 'date') return date(v);
@@ -25,6 +28,8 @@ export type ImportSpec = {
   /** вызывается после записи всех корректных строк (например, собрать строки в документы) */
   finish?: () => string | void;
   begin?: () => void;
+  /** серверный импорт: тип набора (/api/import/{server}); в серверном режиме заменяет разбор в браузере */
+  server?: string;
 };
 
 /** Импорт из CSV: шаблон → загрузка → предпросмотр и ошибки по строкам → импорт корректных строк. */
@@ -33,6 +38,7 @@ export function ImportModal({ title, onClose, spec, onDone }: { title: string; o
   const [file, setFile] = useState<string>('');
   const [parsed, setParsed] = useState<{ headers: string[]; rows: Record<string, string>[] } | null>(null);
   const [err, setErr] = useState('');
+  if (spec?.server && isServerMode()) return <ServerImportModal kind={spec.server} title={title} onClose={onClose} onDone={onDone} />;
   const headers = spec?.headers ?? [];
   const check = parsed ? parsed.rows.map((r, i) => ({ i, r, error: spec?.apply ? spec.apply(r, true) : 'Импорт для этого раздела выполняется на сервере' })) : [];
   const ok = check.filter((c) => !c.error);
@@ -187,7 +193,7 @@ export function ListPage({ def }: { def: ListDef }) {
     for (const [k, vals] of Object.entries(applied)) if (vals.length) r = r.filter((x) => vals.includes(String(x[k])));
     if (def.dateField && def.dateField !== 'none' && (from || to)) {
       r = r.filter((x) => {
-        const d = String(x[def.dateField!]).slice(0, 10);
+        const d = localDay(x[def.dateField!]);
         return (!from || d >= from) && (!to || d <= to);
       });
     }
@@ -211,17 +217,23 @@ export function ListPage({ def }: { def: ListDef }) {
 
   const runBulk = (b: NonNullable<ListDef['bulk']>[number]) => {
     if (b.form) return setBulkForm(b);
-    const go = () => {
-      if (b.remove) m.remove.mutate(selected);
-      else if (b.patch) m.bulk.mutate({ ids: selected, patch: typeof b.patch === 'function' ? b.patch(selected) : b.patch });
-      b.onRun?.(selected, rows.filter((r) => selected.includes(r.id)));
-      toast(`${b.label}: ${selected.length} шт.`);
-      setSelected([]);
+    const go = async () => {
+      try {
+        if (b.remove) await m.remove.mutateAsync(selected);
+        else if (b.patch) await m.bulk.mutateAsync({ ids: selected, patch: typeof b.patch === 'function' ? b.patch(selected) : b.patch });
+        b.onRun?.(selected, rows.filter((r) => selected.includes(r.id)));
+        toast(`${b.label}: ${selected.length} шт.`);
+        setSelected([]);
+      } catch (e) {
+        toast(errorText(e));
+      }
     };
     if (b.confirm || b.remove) setConfirm({ label: b.confirm ?? `Удалить выбранные записи (${selected.length})?`, run: go });
     else go();
   };
 
+  // «сумма» в счётчике — по первой денежной колонке с итогом (не по количеству)
+  const sumCol = def.columns.find((c) => c.total && c.kind === 'money');
   return (
     <div className="page">
       <PageHeader title={def.title} sub={def.sub}>
@@ -339,7 +351,7 @@ export function ListPage({ def }: { def: ListDef }) {
             </button>
             <span className="muted small">
               Найдено: {rows.length}
-              {def.columns.some((c) => c.total) && ` · сумма ${money(rows.reduce((s, r) => s + (Number(r[def.columns.find((c) => c.total)!.key]) || 0), 0))}`}
+              {sumCol && ` · сумма ${money(rows.reduce((s, r) => s + (Number(r[sumCol.key]) || 0), 0))}`}
             </span>
           </div>
         )}
@@ -362,11 +374,17 @@ export function ListPage({ def }: { def: ListDef }) {
           def={{ ...createDef, title: form === 'new' ? createDef.title : `${createDef.title}: изменить` }}
           initial={form === 'new' ? undefined : form}
           onClose={() => setForm(null)}
-          onSave={(v, more) => {
-            if (form === 'new') m.create.mutate({ ...v, createdAt: new Date().toISOString() });
-            else m.update.mutate({ id: form.id, patch: v });
-            toast('Сохранено');
-            if (!more) setForm(null);
+          onSave={async (v, more) => {
+            try {
+              if (form === 'new') {
+                const row = await m.create.mutateAsync({ ...v, createdAt: new Date().toISOString() });
+                def.afterCreate?.(row);
+              } else await m.update.mutateAsync({ id: form.id, patch: v });
+              toast('Сохранено');
+              if (!more) setForm(null);
+            } catch (e) {
+              toast(errorText(e));
+            }
           }}
         />
       )}
@@ -374,7 +392,7 @@ export function ListPage({ def }: { def: ListDef }) {
         <ImportModal
           title={def.title}
           onClose={() => setImporting(false)}
-          spec={def.importSpec ?? (createDef ? importSpecFromFields(createDef.fields ?? createDef.tabs!.flatMap((t) => t.fields), (v) => m.create.mutate({ active: true, ...v, createdAt: new Date().toISOString() })) : { headers: def.columns.map((c) => c.title) })}
+          spec={def.importServer && isServerMode() ? { headers: [], server: def.importServer } : def.importSpec ?? (createDef ? importSpecFromFields(createDef.fields ?? createDef.tabs!.flatMap((t) => t.fields), (v) => m.create.mutate({ active: true, ...v, createdAt: new Date().toISOString() })) : { headers: def.columns.map((c) => c.title) })}
         />
       )}
       {detailRow && def.detail?.(detailRow, () => setDetailRow(null))}
@@ -382,13 +400,17 @@ export function ListPage({ def }: { def: ListDef }) {
         <FormModal
           def={{ title: `${bulkForm.label}: ${selected.length} шт.`, fields: bulkForm.form! }}
           onClose={() => setBulkForm(null)}
-          onSave={(v) => {
+          onSave={async (v) => {
             const patch = bulkForm.patchFrom ? bulkForm.patchFrom(v) : v;
-            if (Object.keys(patch).length) m.bulk.mutate({ ids: selected, patch });
-            bulkForm.onRun?.(selected, rows.filter((r) => selected.includes(r.id)), v);
-            toast(`${bulkForm.label}: ${selected.length} шт.`);
-            setBulkForm(null);
-            setSelected([]);
+            try {
+              if (Object.keys(patch).length) await m.bulk.mutateAsync({ ids: selected, patch });
+              bulkForm.onRun?.(selected, rows.filter((r) => selected.includes(r.id)), v);
+              toast(`${bulkForm.label}: ${selected.length} шт.`);
+              setBulkForm(null);
+              setSelected([]);
+            } catch (e) {
+              toast(errorText(e));
+            }
           }}
         />
       )}

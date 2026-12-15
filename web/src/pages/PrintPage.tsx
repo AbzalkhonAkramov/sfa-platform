@@ -165,6 +165,13 @@ function QrCard({ value, title, sub }: { value: string; title: string; sub?: str
 export function PrintPage() {
   const { kind } = useParams();
   const { ids, extra } = readPrint();
+  // серверный режим: окно печати получает снимок данных (заказы, строки) от вызвавшей страницы
+  if (extra.snapshot) {
+    for (const [coll, rows] of Object.entries(extra.snapshot as Record<string, Row[]>)) {
+      const set = new Set(rows.map((r) => r.id));
+      db[coll] = [...rows, ...(db[coll] ?? []).filter((r) => !set.has(r.id))];
+    }
+  }
   useEffect(() => {
     document.title = 'Печать — Agentify';
     const t = setTimeout(() => window.print(), 700);

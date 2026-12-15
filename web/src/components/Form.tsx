@@ -1,3 +1,4 @@
+import { localDay, localInput } from '@/format';
 import { useState } from 'react';
 import type { FieldDef, FormDef, Row } from './types';
 import { Modal, MultiSelect, Tabs } from './ui';
@@ -82,8 +83,9 @@ export function FieldInput({ f, value, onChange }: { f: FieldDef; value: any; on
       input = (
         <input
           className="input"
-          type={t === 'number' || t === 'money' ? 'number' : t === 'date' ? 'date' : t === 'datetime' ? 'datetime-local' : t === 'color' ? 'color' : t === 'phone' ? 'tel' : 'text'}
-          value={value ?? ''}
+          type={t === 'number' || t === 'money' ? 'number' : t === 'date' ? 'date' : t === 'datetime' ? 'datetime-local' : t === 'color' ? 'color' : t === 'phone' ? 'tel' : t === 'password' ? 'password' : 'text'}
+          autoComplete={t === 'password' ? 'new-password' : undefined}
+          value={t === 'datetime' && value ? localInput(value) : t === 'date' && value ? localDay(value) : value ?? ''}
           placeholder={f.placeholder ?? (t === 'phone' ? '+998' : '')}
           onChange={(e) => onChange(t === 'number' || t === 'money' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
           required={f.required}
