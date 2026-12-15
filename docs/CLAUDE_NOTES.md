@@ -193,3 +193,11 @@
 - `backend/var` исключён из образа (.dockerignore): там dev-admin.txt и тестовые файлы.
 - Разработка без Docker по-прежнему: `docker compose up -d db` + uvicorn + vite (vite проксирует /api на :8000). Сначала `docker compose stop api web`, иначе порты 8000/5180 заняты.
 - После изменений кода: `docker compose up -d --build`.
+
+## Этап 10 — закрытие периодов
+- `system.period_close` (area PK, closed_through date, exempt_roles[]). Разделы: sales, cash, stock_purchase/transfer/adjustment/writeoff/supplier_return (`system/periods.py: AREAS`).
+- `ensure_open(session, user, area, *dates)` → 409 period_closed; дата сравнивается по Ташкенту. Вызывается в 15 местах: заказы (create, update старая+новая дата, patch, все действия), оплаты (create, update, confirm/reject/cancel), кассовые DocSpec (create/update/cancel; opening_balance тоже area cash), складские документы (create, update, submit/confirm/cancel, delete).
+- GET /period-closing — любому авторизованному; PUT — settings.closing, audit entity=period_close.
+- Мобильные заказы/оплаты задним числом в закрытый период получают 409 → в приложении «Отклонён» с текстом.
+- Web: `pages/defs/closingServer.tsx` (строка «Все разделы сразу», «Открыть», исключения по ролям).
+- conftest обнуляет TELEGRAM_BOT_TOKEN — иначе тесты берут настоящий токен из backend/.env.

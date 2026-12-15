@@ -19,6 +19,7 @@ from app.modules.org.models import Employee
 from app.modules.sales import service as svc
 from app.modules.sales.models import SalesOrder, SalesOrderLine, SalesOrderStatusLog, Trip
 from app.modules.system.audit import audit
+from app.modules.system.periods import ensure_open
 from app.modules.telegram import notify
 
 router = APIRouter(tags=["orders"])
@@ -461,6 +462,7 @@ async def create_order(body: OrderIn, request: Request, session: Session, user: 
     if body.id:
         order.id = body.id
     lines, client = await _fill(session, order, body, user)
+    await ensure_open(session, user, "sales", order.ordered_at)
     await _apply_rules(session, order, lines, client)
     session.add(order)
     await session.flush()
@@ -495,6 +497,7 @@ async def update_order(order_id: uuid.UUID, body: OrderIn, request: Request, ses
         )
     if body.kind != order.kind:
         raise bad_request("kind_change", "Тип заказа менять нельзя")
+    await ensure_open(session, user, "sales", order.ordered_at)
     old = await svc.get_lines(session, order.id)
     before = _snap(order, old)
     await svc.reserve_lines(session, order, old, -1)
@@ -502,6 +505,7 @@ async def update_order(order_id: uuid.UUID, body: OrderIn, request: Request, ses
         await session.delete(ln)
     await session.flush()
     lines, client = await _fill(session, order, body, user)
+    await ensure_open(session, user, "sales", order.ordered_at)
     frm = order.status
     await _apply_rules(session, order, lines, client)
     for ln in lines:
@@ -529,6 +533,7 @@ async def update_order(order_id: uuid.UUID, body: OrderIn, request: Request, ses
 
 
 async def _patch(session: AsyncSession, order: SalesOrder, patch: dict, user: User) -> None:
+    await ensure_open(session, user, "sales", order.ordered_at, patch.get("ordered_at"))
     if order.status in ("cancelled", "rejected", "returned"):
         raise AppError(409, "bad_status", "Закрытый заказ не меняется")
     if patch.get("expeditor_id"):
@@ -569,6 +574,7 @@ async def _act(
     order = await _load(session, order_id, lock=True, user=user)
     if action == "cancel" and order.status in svc.SHIPPED:
         await check_perm(session, user, "orders.cancel_shipped")
+    await ensure_open(session, user, "sales", order.ordered_at)
     before = _snap(order)
     await svc.transition(session, order, action, user, body.comment, [i.model_dump() for i in body.lines])
     await session.flush()

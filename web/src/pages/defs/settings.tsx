@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mobileApi } from "@/api/mobile";
 import { ServerAppConfigModal } from "./team";
 import { ServerTelegramPanel } from "./telegram";
+import { ServerClosingPage } from "./closingServer";
 import QRCode from "qrcode";
 import type {
   Column,
@@ -1217,6 +1218,10 @@ function BonusCreatePage() {
 }
 
 // ---------- закрытие периодов ----------
+function ClosingSwitch() {
+  return isServerMode() ? <ServerClosingPage /> : <ClosingPage />;
+}
+
 const CLOSING: Record<string, { date: string; roles: string }> = {};
 function ClosingPage() {
   const toast = useToast();
@@ -1740,7 +1745,7 @@ export const settingsPages: Record<string, () => ReactNode> = {
   "/settings/order-comments": S(
     <ListPage def={dict("Примечания к заказу", "orderComments")} />,
   ),
-  "/settings/closing": S(<ClosingPage />),
+  "/settings/closing": S(<ClosingSwitch />),
   "/settings/task-types": S(<ListPage def={dict("Типы задач", "taskTypes")} />),
   "/settings/directions": S(
     <ListPage

@@ -34,6 +34,7 @@ from app.modules.org.models import Employee
 from app.modules.ref.models import MODELS
 from app.modules.sales.models import SalesOrder
 from app.modules.system.audit import audit
+from app.modules.system.periods import ensure_open
 from app.modules.telegram import notify
 
 router = APIRouter(tags=["finance"])
@@ -338,6 +339,7 @@ async def create_payment(body: PaymentIn, request: Request, session: Session, us
     if body.id:
         p.id = body.id
     await _fill_payment(session, p, body, user)
+    await ensure_open(session, user, "cash", p.paid_at)
     cashier = "finance.payments_confirm" in await _perms(session, user) and p.collected_by is None
     if cashier:
         p.cashbox_id = await _active_box(session, p.cashbox_id)
@@ -375,6 +377,7 @@ async def update_payment(pid: uuid.UUID, body: PaymentIn, request: Request, sess
     p = await _load_payment(session, pid, user)
     if p.status in ("rejected", "cancelled"):
         raise AppError(409, "bad_status", "Отклонённую или отменённую оплату менять нельзя")
+    await ensure_open(session, user, "cash", p.paid_at, body.paid_at)
     if p.status == "confirmed":
         await check_perm(session, user, "finance.payments_confirm")
         await ledger.reverse(session, p.id, "Исправление оплаты")
@@ -402,6 +405,7 @@ async def _payment_action(
     session: AsyncSession, pid: uuid.UUID, action: str, body: PaymentAction, user: User, ip: str | None
 ) -> Payment:
     p = await _load_payment(session, pid, user)
+    await ensure_open(session, user, "cash", p.paid_at)
     if action == "cancel" and p.status == "unconfirmed":
         await check_perm(session, user, "finance.payments")  # сборщик отменяет свою ошибочную запись
     else:
@@ -685,6 +689,7 @@ def _register(path: str, spec: DocSpec) -> None:
             await ledger.check_cash(session, out_box, data["amount"])
         if spec.date_field != "as_of" and not data.get(spec.date_field):
             data[spec.date_field] = ledger.now()
+        await ensure_open(session, user, "cash", data.get(spec.date_field))
         d = model(
             number=await ledger.next_number(session, spec.kind),
             status="confirmed",
@@ -717,6 +722,7 @@ def _register(path: str, spec: DocSpec) -> None:
         if d.status != "confirmed":
             raise AppError(409, "bad_status", "Отменённый документ не меняется")
         data = body.model_dump()  # type: ignore[attr-defined]
+        await ensure_open(session, user, "cash", getattr(d, spec.date_field), data.get(spec.date_field))
         await _validate_doc(session, spec, data, user)
         before = _doc_out(d, {})
         await ledger.reverse(session, d.id, "Исправление документа")
@@ -750,6 +756,7 @@ def _register(path: str, spec: DocSpec) -> None:
             raise not_found("Документ")
         if d.status != "confirmed":
             return
+        await ensure_open(session, user, "cash", getattr(d, spec.date_field))
         incoming = {
             "cash_income": [(d.cashbox_id, d.amount)] if spec.kind == "cash_income" else [],
             "cash_transfer": [(d.to_cashbox_id, d.amount)] if spec.kind == "cash_transfer" else [],

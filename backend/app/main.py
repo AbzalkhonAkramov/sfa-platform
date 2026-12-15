@@ -17,6 +17,7 @@ from app.modules.ref import router as ref
 from app.modules.reports import router as reports
 from app.modules.sales import router as sales
 from app.modules.sync import router as sync
+from app.modules.system import periods
 from app.modules.telegram import router as telegram
 
 
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
         sync.router,
         field.router,
         telegram.router,
+        periods.router,
     )
     for r in routers:
         app.include_router(r, prefix="/api")

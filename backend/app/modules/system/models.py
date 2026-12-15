@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, DateTime, String, func
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, String, func
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -61,3 +61,18 @@ class MobileDevice(Base):
     pending: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     last_sync_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     ip: Mapped[str | None] = mapped_column(String(64))
+
+
+class PeriodClose(Base):
+    """Закрытие периода по разделу: документы с датой по `closed_through` включительно (по Ташкенту)
+    нельзя создавать, менять, проводить и отменять — кроме ролей из `exempt_roles`."""
+
+    __tablename__ = "period_close"
+    __table_args__ = {"schema": "system"}
+    area: Mapped[str] = mapped_column(String(32), primary_key=True)
+    closed_through: Mapped[date | None] = mapped_column(Date)
+    exempt_roles: Mapped[list[str]] = mapped_column(ARRAY(String(32)), default=list, server_default="{}")
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("identity.user.id", ondelete="SET NULL"))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )

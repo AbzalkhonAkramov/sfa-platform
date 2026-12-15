@@ -5,6 +5,9 @@ os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+asyncpg://agentify:agentify@localhost:5433/agentify_test"
 )
 os.environ.setdefault("JWT_SECRET", "test-secret-" + "x" * 40)
+# настоящий токен из backend/.env в тестах не нужен: бот проверяется на подменённом Bot API
+os.environ["TELEGRAM_BOT_TOKEN"] = ""
+os.environ["TELEGRAM_BOT_USERNAME"] = ""
 os.environ.setdefault("MEDIA_DIR", os.path.join(os.path.dirname(__file__), "..", "var", "test-media"))
 
 import pytest  # noqa: E402

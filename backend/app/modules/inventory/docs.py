@@ -34,6 +34,7 @@ from app.modules.inventory.models import (
 from app.modules.ref.models import MODELS
 from app.modules.system.audit import audit
 from app.modules.system.models import AuditLog
+from app.modules.system.periods import ensure_open
 
 Kind = Literal["purchase", "transfer", "adjustment", "writeoff", "supplier_return"]
 Action = Literal["draft", "submit", "confirm"]
@@ -562,6 +563,7 @@ async def create_doc(body: DocIn, request: Request, session: Session, user: Curr
         kind=body.kind, number=await _next_number(session, body.kind), created_by=user.id, updated_by=user.id
     )
     _apply_head(doc, body)
+    await ensure_open(session, user, f"stock_{doc.kind}", doc.doc_date)
     doc.status = "pending" if (action == "submit" and body.kind == "purchase") else "draft"
     session.add(doc)
     await session.flush()
@@ -606,6 +608,7 @@ async def update_doc(
     if action == "confirm":
         await _need(session, user, CONFIRM_PERM[doc.kind])
     await _validate_refs(session, body)
+    await ensure_open(session, user, f"stock_{doc.kind}", doc.doc_date, body.doc_date)
     before = await _snapshot(session, doc)
     _apply_head(doc, body)
     doc.updated_by = user.id
@@ -645,6 +648,7 @@ async def update_doc(
 
 async def _transition(doc_id: uuid.UUID, request: Request, session: AsyncSession, user: User, what: str) -> DocOut:
     doc = await _load(session, doc_id, lock=True)
+    await ensure_open(session, user, f"stock_{doc.kind}", doc.doc_date)
     await _need(session, user, EDIT_PERM[doc.kind])
     if what == "submit":
         if doc.kind != "purchase" or doc.status != "draft":
@@ -696,6 +700,7 @@ async def cancel_doc(doc_id: uuid.UUID, request: Request, session: Session, user
 @router.delete("/stock-docs/{doc_id}", status_code=204)
 async def delete_doc(doc_id: uuid.UUID, request: Request, session: Session, user: CurrentUser):
     doc = await _load(session, doc_id, lock=True)
+    await ensure_open(session, user, f"stock_{doc.kind}", doc.doc_date)
     await _need(session, user, EDIT_PERM[doc.kind])
     if doc.status not in ("draft", "pending"):
         raise AppError(409, "bad_status", "Проведённый документ не удаляется — его можно отменить")
