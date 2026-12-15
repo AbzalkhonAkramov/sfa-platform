@@ -193,7 +193,7 @@ function DailyVisitsPage() {
   );
 }
 
-function PhotosPage({ title }: { title: string }) {
+export function PhotosPage({ title }: { title: string }) {
   const qc = useQueryClient();
   const today = new Date().toLocaleDateString('sv-SE');
   const [from, setFrom] = useState(new Date(Date.now() - 6 * 864e5).toLocaleDateString('sv-SE'));

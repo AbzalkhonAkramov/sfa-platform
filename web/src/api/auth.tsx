@@ -16,9 +16,19 @@ import {
 import { REMOTE } from "./remote";
 import { preloadServerData, type Adapter } from "./remoteRef";
 import { STOCK_ADAPTERS } from "./stockDocs";
+import { db } from "@/mocks/db";
 
 // после справочников: пользователи, склад, рейсы; затем заказы (их строки ссылаются на рейсы)
 const FIN_PRELOAD = ['payments', 'supplierPayments', 'expenses', 'cashIncomes', 'cashTransfers', 'clientOpenings', 'supplierOpenings', 'employeeBalances'];
+/** Серверный режим: демо-данные коллекций без серверного адаптера не показываем — страница будет пустой, а не выдуманной. */
+let mockCleared = false;
+function clearMockData() {
+  if (mockCleared) return;
+  const keep = new Set([...Object.keys(REMOTE), "company"]);
+  for (const k of Object.keys(db)) if (!keep.has(k)) db[k] = [];
+  mockCleared = true;
+}
+
 const PRELOAD = (): Record<string, Adapter>[] => [
   { users: REMOTE.users, ...STOCK_ADAPTERS, trips: REMOTE.trips, cashboxes: REMOTE.cashboxes },
   { orders: REMOTE.orders },
@@ -69,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const reloadMe = useCallback(async () => {
     try {
       const m = await http<Me>("/auth/me");
+      clearMockData();
       if (!m.must_change_password) await preloadServerData(PRELOAD());
       setMe(m);
       return m;
@@ -83,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (async () => {
       const server = await detectServer();
       currentMode = server ? "server" : "demo";
+      if (server) clearMockData();
       if (server && (await refreshSession())) await reloadMe();
       setMode(currentMode);
     })();
@@ -100,7 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         setAccessToken(t.access_token);
         const m = await http<Me>("/auth/me");
-        if (!m.must_change_password) await preloadServerData(PRELOAD());
+        clearMockData();
+      if (!m.must_change_password) await preloadServerData(PRELOAD());
         setMe(m);
         return m;
       },

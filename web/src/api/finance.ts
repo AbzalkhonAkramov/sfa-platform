@@ -68,6 +68,7 @@ export function paymentRow(p: any): Row {
     comment: p.comment ?? '',
     createdBy: p.created_by_name ?? '',
     confirmedAt: p.confirmed_at,
+    cancelledAt: p.cancelled_at ?? null,
     confirmedBy: p.confirmed_by_name ?? '',
     source: p.source,
   };

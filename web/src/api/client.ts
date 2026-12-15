@@ -4,9 +4,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { db, newId, type Row } from "@/mocks/db";
 import { isServerMode } from "./auth";
 import { REMOTE } from "./remote";
+import { ApiError } from "./http";
 
 const remote = (collection: string) =>
   isServerMode() ? REMOTE[collection] : undefined;
+
+/** Серверный режим: раздел без серверного API не должен «сохранять» в память браузера — данные пропали бы при перезагрузке. */
+function guardLocalWrite(collection: string) {
+  if (isServerMode()) throw new ApiError(501, "not_connected", `Раздел пока не подключён к серверу — сохранение недоступно (${collection})`);
+}
 
 const delay = <T>(v: T, ms = 120) =>
   new Promise<T>((r) => setTimeout(() => r(structuredClone(v)), ms));
@@ -24,20 +30,22 @@ export const api = {
     if (r) return (await r.list()).find((x) => x.id === id) ?? null;
     return delay((db[collection] ?? []).find((r) => r.id === id) ?? null);
   },
-  create: (collection: string, data: Partial<Row>): Promise<Row> => {
+  create: async (collection: string, data: Partial<Row>): Promise<Row> => {
     const r = remote(collection);
     if (r) return r.create(data);
+    guardLocalWrite(collection);
     const row = { id: newId(collection), active: true, ...data } as Row;
     (db[collection] ??= []).unshift(row);
     return delay(row);
   },
-  update: (
+  update: async (
     collection: string,
     id: string,
     patch: Partial<Row>,
   ): Promise<Row | null> => {
     const r = remote(collection);
     if (r) return r.update(id, patch);
+    guardLocalWrite(collection);
     const row = (db[collection] ?? []).find((r) => r.id === id);
     if (row) Object.assign(row, patch);
     return delay(row ?? null);
@@ -53,14 +61,16 @@ export const api = {
       for (const id of ids) await r.update(id, patch);
       return ids.length;
     }
+    guardLocalWrite(collection);
     (db[collection] ?? []).forEach(
       (r) => ids.includes(r.id) && Object.assign(r, patch),
     );
     return delay(ids.length);
   },
-  remove: (collection: string, ids: string[]): Promise<number> => {
+  remove: async (collection: string, ids: string[]): Promise<number> => {
     const r = remote(collection);
     if (r?.remove) return r.remove(ids);
+    guardLocalWrite(collection);
     db[collection] = (db[collection] ?? []).filter((r) => !ids.includes(r.id));
     return delay(ids.length);
   },

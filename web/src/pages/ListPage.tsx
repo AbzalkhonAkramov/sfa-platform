@@ -9,7 +9,7 @@ import { DataTable } from '@/components/DataTable';
 import { FormModal } from '@/components/Form';
 import { Dropdown, Kpi, Modal, MultiSelect, PageHeader, SplitButton, Tabs, useToast } from '@/components/ui';
 import { useList, useMutate } from '@/api/client';
-import { date, dateTime, downloadCsv, money } from '@/format';
+import { date, dateTime, downloadCsv, money, localDay } from '@/format';
 import { ServerImportModal } from '@/components/ServerImport';
 import { isServerMode } from '@/api/auth';
 
@@ -193,7 +193,7 @@ export function ListPage({ def }: { def: ListDef }) {
     for (const [k, vals] of Object.entries(applied)) if (vals.length) r = r.filter((x) => vals.includes(String(x[k])));
     if (def.dateField && def.dateField !== 'none' && (from || to)) {
       r = r.filter((x) => {
-        const d = String(x[def.dateField!]).slice(0, 10);
+        const d = localDay(x[def.dateField!]);
         return (!from || d >= from) && (!to || d <= to);
       });
     }
@@ -232,6 +232,8 @@ export function ListPage({ def }: { def: ListDef }) {
     else go();
   };
 
+  // «сумма» в счётчике — по первой денежной колонке с итогом (не по количеству)
+  const sumCol = def.columns.find((c) => c.total && c.kind === 'money');
   return (
     <div className="page">
       <PageHeader title={def.title} sub={def.sub}>
@@ -349,7 +351,7 @@ export function ListPage({ def }: { def: ListDef }) {
             </button>
             <span className="muted small">
               Найдено: {rows.length}
-              {def.columns.some((c) => c.total) && ` · сумма ${money(rows.reduce((s, r) => s + (Number(r[def.columns.find((c) => c.total)!.key]) || 0), 0))}`}
+              {sumCol && ` · сумма ${money(rows.reduce((s, r) => s + (Number(r[sumCol.key]) || 0), 0))}`}
             </span>
           </div>
         )}

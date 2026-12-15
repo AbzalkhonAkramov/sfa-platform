@@ -313,7 +313,7 @@ function ClientsMapPage() {
 }
 
 function RoutesPage() {
-  const [agent, setAgent] = useState<string[]>([db.agents[0].name]);
+  const [agent, setAgent] = useState<string[]>(db.agents[0] ? [db.agents[0].name] : []);
   const list = db.clients.filter((c) => agent.includes(c.agent));
   const pts = list.map((c, i) => ({ id: c.id, lat: c.lat, lng: c.lng, label: `${i + 1}. ${c.name}`, sub: c.day }));
   return (

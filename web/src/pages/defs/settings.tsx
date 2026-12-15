@@ -375,7 +375,7 @@ function RelatedProductsModal({ onClose }: { onClose: () => void }) {
 
 // ---------- профиль компании ----------
 function AppQrModal({ onClose }: { onClose: () => void }) {
-  const url = db.company[0].appUrl as string;
+  const url = String(db.company[0]?.appUrl ?? '');
   const [src, setSrc] = useState("");
   useEffect(() => {
     QRCode.toDataURL(url, { margin: 1, width: 280 }).then(setSrc, () =>

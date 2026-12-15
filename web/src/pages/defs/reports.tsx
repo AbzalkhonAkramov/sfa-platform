@@ -7,7 +7,7 @@ import { DataTable } from '@/components/DataTable';
 import { Dropdown, MultiSelect, PageHeader, useToast } from '@/components/ui';
 import { FormModal } from '@/components/Form';
 import { db, newId } from '@/mocks/db';
-import { downloadCsv, money } from '@/format';
+import { downloadCsv, money, localInput, localDay } from '@/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isServerMode } from '@/api/auth';
 import { errorText } from '@/api/http';
@@ -151,8 +151,8 @@ function BuilderPage() {
 
 function ExportPage() {
   const toast = useToast();
-  const [from, setFrom] = useState(new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10));
-  const [to, setTo] = useState(new Date().toISOString().slice(0, 10));
+  const [from, setFrom] = useState(localDay(new Date(Date.now() - 30 * 864e5)));
+  const [to, setTo] = useState(localDay());
   const inP = (d: unknown) => {
     const x = String(d ?? '').slice(0, 10);
     return x >= from && x <= to;
@@ -161,7 +161,7 @@ function ExportPage() {
   const SETS: Record<string, () => [string[], unknown[][]]> = {
     'Заказы (шапка)': () => [
       ['Номер', 'Дата', 'Тип', 'Статус', 'Клиент', 'Агент', 'Экспедитор', 'Склад', 'Направление', 'Тип цены', 'Оплата', 'Кол-во', 'Сумма'],
-      db.orders.filter((o) => inP(o.orderedAt)).map((o) => [o.code, String(o.orderedAt).slice(0, 16), o.kind, o.status, o.client, o.agent, o.expeditor, o.warehouse, o.direction, o.priceType, o.paymentMethod, o.qty, o.total]),
+      db.orders.filter((o) => inP(o.orderedAt)).map((o) => [o.code, localInput(o.orderedAt).replace('T', ' '), o.kind, o.status, o.client, o.agent, o.expeditor, o.warehouse, o.direction, o.priceType, o.paymentMethod, o.qty, o.total]),
     ],
     'Заказы (строки товаров)': () => {
       const ids = orderIds();
@@ -332,12 +332,11 @@ const mockPages: Record<string, () => ReactNode> = {
     { key: 'minutes', title: 'В точках, мин', kind: 'number', total: true },
     { key: 'avg', title: 'Средний визит, мин', kind: 'number' },
   ]),
-  '/reports/prices': report('Отчёт по ценам', () => db.products.map((p) => ({ id: p.id, name: p.name, category: p.category, cost: p.cost, price: p.price, wholesale: Math.round(p.price * 0.95), margin: Math.round(((p.price - p.cost) / p.cost) * 100) })), [
+  '/reports/prices': report('Отчёт по ценам', () => db.products.map((p) => ({ id: p.id, name: p.name, category: p.category, cost: p.cost, price: p.price, margin: p.cost ? Math.round(((p.price - p.cost) / p.cost) * 100) : null })), [
     { key: 'name', title: 'Товар' },
     { key: 'category', title: 'Категория' },
     { key: 'cost', title: 'Закупочная', kind: 'money' },
     { key: 'price', title: 'Продажа', kind: 'money' },
-    { key: 'wholesale', title: 'Оптовая', kind: 'money' },
     { key: 'margin', title: 'Наценка', kind: 'percent' },
   ], { filters: [{ key: 'category', label: 'Категория' }] }),
   '/reports/tara': report('Отчёт по таре', () => db.tara.map((t) => { const d = db.taraDocs.filter((x) => x.tara === t.name); const given = d.reduce((s, x) => s + x.given, 0); const ret = d.reduce((s, x) => s + x.returned, 0); return { id: t.id, name: t.name, given, ret, left: given - ret }; }), [
@@ -354,12 +353,11 @@ const mockPages: Record<string, () => ReactNode> = {
     { key: 'share', title: 'Доля', kind: 'percent' },
     { key: 'cls', title: 'Класс', render: (r) => <span className={`badge ${r.cls === 'A' ? 'green' : r.cls === 'B' ? 'amber' : 'gray'}`}>{r.cls}</span> },
   ], { filters: [{ key: 'cls', label: 'Класс' }] }),
-  '/reports/expeditor-visits': report('Визиты экспедиторов', () => db.expeditors.map((e, i) => { const o = db.orders.filter((x) => x.expeditor === e.name); return { id: e.id, name: e.name, planned: o.length, delivered: o.filter((x) => x.status === 'Доставлен').length, returned: o.filter((x) => x.status === 'Возврат').length, late: i % 3 }; }), [
+  '/reports/expeditor-visits': report('Визиты экспедиторов', () => db.expeditors.map((e) => { const o = db.orders.filter((x) => x.expeditor === e.name); return { id: e.id, name: e.name, planned: o.length, delivered: o.filter((x) => x.status === 'Доставлен').length, returned: o.filter((x) => x.status === 'Возврат').length }; }), [
     { key: 'name', title: 'Экспедитор' },
     { key: 'planned', title: 'Заказов', kind: 'number', total: true },
     { key: 'delivered', title: 'Доставлено', kind: 'number', total: true },
     { key: 'returned', title: 'Возврат', kind: 'number', total: true },
-    { key: 'late', title: 'С опозданием', kind: 'number', total: true },
   ]),
   '/reports/u-returns': report('Универсальный: возвраты', () => byOrders('territory', (o) => o.kind === 'Возврат с полки' || o.status === 'Возврат'), aggCols('Территория')),
   '/reports/u-bonuses': report('Универсальный: бонусы', () => byOrders('agent').map((r, i) => ({ ...r, bonusQty: 5 + (i % 9) * 3, bonusSum: (5 + (i % 9) * 3) * 21000 })), [
@@ -561,11 +559,11 @@ function ServerExportPage() {
   const SETS: Record<string, () => Promise<[string[], unknown[][]]>> = {
     'Заказы (шапка)': async () => [
       ['Номер', 'Дата', 'Тип', 'Статус', 'Клиент', 'Агент', 'Экспедитор', 'Склад', 'Направление', 'Тип цены', 'Оплата', 'Кол-во', 'Сумма', 'Остаток долга'],
-      db.orders.filter((o) => inP(o.orderedAt)).map((o) => [o.code, String(o.orderedAt).slice(0, 16), o.kind, o.status, o.client, o.agent, o.expeditor, o.warehouse, o.direction, o.priceType, o.paymentMethod, o.qty, o.total, o.debtLeft]),
+      db.orders.filter((o) => inP(o.orderedAt)).map((o) => [o.code, localInput(o.orderedAt).replace('T', ' '), o.kind, o.status, o.client, o.agent, o.expeditor, o.warehouse, o.direction, o.priceType, o.paymentMethod, o.qty, o.total, o.debtLeft]),
     ],
     'Заказы (строки товаров)': async () => [
       ['Заказ', 'Дата', 'Тип', 'Статус', 'Клиент', 'Агент', 'Код товара', 'Товар', 'Штуки', 'Цена', 'Скидка %', 'Сумма', 'Бонус'],
-      (await loadOrderLines(from, to)).map((l) => [l.code, String(l.date).slice(0, 16), l.kind, l.status, l.client, l.agent, l.productCode, l.product, l.qty, l.price, l.discount, l.sum, l.bonus ? 'Да' : '']),
+      (await loadOrderLines(from, to)).map((l) => [l.code, localInput(l.date).replace('T', ' '), l.kind, l.status, l.client, l.agent, l.productCode, l.product, l.qty, l.price, l.discount, l.sum, l.bonus ? 'Да' : '']),
     ],
     Оплаты: async () => [['Оплата', 'Дата', 'Клиент', 'Заказ', 'Способ', 'Направление', 'Сумма', 'Принял', 'Касса', 'Статус'], db.payments.filter((p) => inP(p.date)).map((p) => [p.code, String(p.date).slice(0, 16), p.client, p.order, p.method, p.direction, p.amount, p.collector, p.cashbox, p.status])],
     Клиенты: async () => [['Код', 'Клиент', 'Телефон', 'Адрес', 'Территория', 'Категория', 'Агент', 'День', 'Баланс', 'Лимит'], db.clients.map((c) => [c.code, c.name, c.phone, c.address, c.territory, c.category, c.agent, c.day, c.balance, c.creditLimit])],
@@ -715,8 +713,8 @@ const serverPages: Record<string, () => ReactNode> = {
       const a = new Date(f.slice(0, 10));
       const b = new Date(t.slice(0, 10));
       const len = b.getTime() - a.getTime() + 864e5;
-      const pf = new Date(a.getTime() - len).toISOString().slice(0, 10);
-      const pt = new Date(a.getTime() - 864e5).toISOString().slice(0, 10);
+      const pf = localDay(new Date(a.getTime() - len));
+      const pt = localDay(new Date(a.getTime() - 864e5));
       const [cur, prev] = await Promise.all([loadSales({ dims: ['agent'], from: f, to: t }), loadSales({ dims: ['agent'], from: pf, to: pt })]);
       const byId = new Map<string, Row>();
       for (const r of prev) byId.set(r.id, { ...r, prev: r.sum, sum: 0 });

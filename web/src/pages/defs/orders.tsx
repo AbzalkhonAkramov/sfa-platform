@@ -10,7 +10,7 @@ import { FormModal } from '@/components/Form';
 import { MapView } from '@/components/MapView';
 import { db, newId, ORDER_KINDS, ORDER_STATUSES } from '@/mocks/db';
 import { options, useMutate } from '@/api/client';
-import { dateTime, downloadCsv, money } from '@/format';
+import { dateTime, downloadCsv, money, localInput, localDay } from '@/format';
 import { type PrintKind } from '@/lib/print';
 import { RejectDetail } from './details';
 import { ordersImport, returnsImport, statusesImport } from './importSpecs';
@@ -374,11 +374,11 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
   const agent = db.agents.find((a) => a.name === client.agent);
   const title = editId ? `Редактирование ${source!.code}` : source ? `Копия ${source.code}` : kind === 'Продажа' ? 'Новый заказ' : kind === 'Обмен' ? 'Новый обмен' : 'Возврат с полки';
   const base = source
-    ? { orderedAt: editId ? String(source.orderedAt).slice(0, 16) : new Date().toISOString().slice(0, 16), shipDate: editId ? String(source.shipDate ?? '').slice(0, 10) : '', agent: source.agent, priceType: source.priceType, direction: source.direction, warehouse: source.warehouse, paymentMethod: source.paymentMethod, bonus: 'Авто бонус', tag: source.tag, comment: source.comment }
+    ? { orderedAt: editId ? localInput(source.orderedAt) : localInput(), shipDate: editId ? localDay(source.shipDate) : '', agent: source.agent, priceType: source.priceType, direction: source.direction, warehouse: source.warehouse, paymentMethod: source.paymentMethod, bonus: 'Авто бонус', tag: source.tag, comment: source.comment }
     : isServerMode()
       ? // на сервере — только существующие значения справочников; пустое поле сервер заполнит сам
-        { orderedAt: new Date().toISOString().slice(0, 16), agent: client.agent, priceType: client.priceType || firstName('priceTypes'), direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction && w.kind !== 'Брак')?.name, paymentMethod: firstName('paymentMethods'), bonus: 'Без бонуса' }
-      : { orderedAt: new Date().toISOString().slice(0, 16), agent: client.agent, priceType: 'Продажа', direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction)?.name, paymentMethod: 'Наличные', bonus: 'Авто бонус' };
+        { orderedAt: localInput(), agent: client.agent, priceType: client.priceType || firstName('priceTypes'), direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction && w.kind !== 'Брак')?.name, paymentMethod: firstName('paymentMethods'), bonus: 'Без бонуса' }
+      : { orderedAt: localInput(), agent: client.agent, priceType: 'Продажа', direction: agent?.direction, warehouse: db.warehouses.find((w) => w.direction === agent?.direction)?.name, paymentMethod: 'Наличные', bonus: 'Авто бонус' };
   return (
     <DocumentEditor
       title={`${title} · ${client.name}`}
@@ -553,7 +553,8 @@ export function OrderViewPage() {
     ['Создал', o.createdBy],
     ['Источник', o.source],
     ['Дата заявки', dateTime(o.orderedAt)],
-    ['Дата отгрузки', dateTime(o.shipDate)],
+    ['Дата отгрузки (план)', dateTime(o.shipDate)] as [string, ReactNode],
+    ...(o.shippedAt ? [['Отгружен (факт)', dateTime(o.shippedAt)] as [string, ReactNode]] : []),
     ['Направление', o.direction],
     ['Склад', o.warehouse],
     ['Тип цены', o.priceType],

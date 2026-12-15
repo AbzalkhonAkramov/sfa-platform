@@ -1,3 +1,4 @@
+import { api } from '@/api/client';
 // Карточки транзакций: оплата, рейс, визит, фотоотчёт, отказ.
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -46,8 +47,10 @@ const orderLink = (code?: string) => {
 const payHistory = (p: Row): Row[] =>
   p.history ?? [
     { at: p.createdAt ?? p.date, action: 'Создана', by: `${p.collector} (${p.collectorRole})` },
-    ...(p.status === 'Подтверждена' && p.collectorRole !== 'Кассир' ? [{ at: p.confirmedAt ?? p.date, action: 'Подтверждена кассиром', by: p.confirmedBy || 'Кассир' }] : []),
+    // подтверждение остаётся в истории и после аннулирования (по отметке времени, а не по текущему статусу)
+    ...((p.confirmedAt || p.status === 'Подтверждена') && p.collectorRole !== 'Кассир' ? [{ at: p.confirmedAt ?? p.date, action: 'Подтверждена кассиром', by: p.confirmedBy || 'Кассир' }] : []),
     ...(p.status === 'Отклонена' ? [{ at: p.date, action: 'Отклонена', by: 'Кассир' }] : []),
+    ...(p.status === 'Аннулирована' ? [{ at: p.cancelledAt ?? p.date, action: 'Аннулирована', by: '' }] : []),
   ];
 
 export function PaymentViewPage() {
@@ -70,6 +73,9 @@ export function PaymentViewPage() {
         const r = await paymentsApi.action(p.id, kind, kind === 'confirm' ? confirmBox : undefined);
         qc.invalidateQueries({ queryKey: ['payments'] });
         qc.invalidateQueries({ queryKey: ['cashboxes'] });
+        // баланс клиента изменился на сервере — обновить кэш клиентов (карточка читает его синхронно)
+        await api.list('clients').catch(() => undefined);
+        qc.invalidateQueries({ queryKey: ['clients'] });
         toast(`Оплата ${r.code}: ${String(r.status).toLowerCase()}`);
       } catch (e) {
         toast(errorText(e));

@@ -16,7 +16,7 @@ import { DataTable } from "@/components/DataTable";
 import { Badge, Modal, useToast } from "@/components/ui";
 import { db, newId } from "@/mocks/db";
 import { options } from "@/api/client";
-import { dateTime, downloadCsv, money } from "@/format";
+import { dateTime, downloadCsv, money, localInput } from "@/format";
 import { openPrint } from "@/lib/print";
 import { isServerMode } from "@/api/auth";
 import { errorText } from "@/api/http";
@@ -319,9 +319,9 @@ export function DocPage({ kind, editId }: { kind: DocKind; editId?: string }) {
       headerFields={cfg.fields}
       initial={
         doc
-          ? { ...doc, date: String(doc.date).slice(0, 16) }
+          ? { ...doc, date: localInput(doc.date) }
           : {
-              date: new Date().toISOString().slice(0, 16),
+              date: localInput(),
               ...Object.fromEntries(
                 cfg.fields
                   .filter((f) => f.default !== undefined)

@@ -473,43 +473,27 @@ export const warehousePages: Record<string, () => ReactNode> = {
     <ListPage
       def={{
         title: "Отчёт по остаткам (pivot)",
+        // колонки — по фактическим складам (сколько их есть), строки — по категориям товаров
         rows: () =>
           db.productCategories.map((c) => {
             const rows = db.stock.filter((s) => s.category === c.name);
-            const by = (w: number) =>
-              rows
-                .filter((s) => s.warehouse === db.warehouses[w].name)
-                .reduce((a, s) => a + s.onHand, 0);
+            const byWh = Object.fromEntries(
+              db.warehouses.map((w, i) => [
+                `w${i}`,
+                rows.filter((s) => s.warehouse === w.name).reduce((a, s) => a + s.onHand, 0),
+              ]),
+            );
             return {
               id: c.id,
               category: c.name,
-              w0: by(0),
-              w1: by(1),
-              w2: by(2),
+              ...byWh,
               total: rows.reduce((a, s) => a + s.onHand, 0),
               sum: rows.reduce((a, s) => a + s.sum, 0),
             };
           }),
         columns: [
           { key: "category", title: "Категория" },
-          {
-            key: "w0",
-            title: db.warehouses[0].name,
-            kind: "number",
-            total: true,
-          },
-          {
-            key: "w1",
-            title: db.warehouses[1].name,
-            kind: "number",
-            total: true,
-          },
-          {
-            key: "w2",
-            title: db.warehouses[2].name,
-            kind: "number",
-            total: true,
-          },
+          ...db.warehouses.map((w, i) => ({ key: `w${i}`, title: String(w.name), kind: "number" as const, total: true })),
           { key: "total", title: "Всего, шт", kind: "number", total: true },
           { key: "sum", title: "Сумма", kind: "money", total: true },
         ],

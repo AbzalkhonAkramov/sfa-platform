@@ -411,7 +411,7 @@ const mockPages: Record<string, () => ReactNode> = {
       def={{
         title: 'Начальные балансы клиентов',
         sub: 'Ввод сальдо на дату начала работы (миграция). Создаёт запись в журнале долга.',
-        rows: () => db.clients.slice(0, 60).map((c) => ({ id: c.id, client: c.name, direction: db.tradeDirections[0].name, date: '2026-12-01', amount: c.balance })),
+        rows: () => db.clients.slice(0, 60).map((c) => ({ id: c.id, client: c.name, direction: db.tradeDirections[0]?.name ?? '', date: '2026-12-01', amount: c.balance })),
         columns: [
           { key: 'client', title: 'Клиент' },
           { key: 'direction', title: 'Направление' },
