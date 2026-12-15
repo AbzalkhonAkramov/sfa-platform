@@ -53,6 +53,9 @@ async def send_loop(api: TelegramApi, stop: asyncio.Event, every: float = 3) -> 
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    # httpx пишет в INFO полный URL запроса, а в нём токен бота — в логи он попадать не должен
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
     if not get_settings().telegram_bot_token:
         # не выходим: иначе Docker будет перезапускать контейнер по кругу
         log.warning("TELEGRAM_BOT_TOKEN не задан — бот выключен (задайте токен и перезапустите сервис)")
