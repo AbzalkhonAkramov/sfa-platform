@@ -50,8 +50,8 @@ export function ServerTelegramPanel() {
       {st.error && <div className="alert warn">{errorText(st.error)}</div>}
       {s && !s.configured && (
         <div className="alert info">
-          Бот не настроен. Создайте бота у @BotFather, пропишите токен в <code>TELEGRAM_BOT_TOKEN</code> в файле <code>backend/.env</code> на сервере и запустите сервис бота
-          (<code>docker compose --profile bot up -d</code>). Токен хранится только на сервере.
+          Бот не настроен. Создайте бота у @BotFather, пропишите токен в <code>TELEGRAM_BOT_TOKEN</code> в файле <code>backend/.env</code> на сервере и перезапустите бота
+          (<code>docker compose restart bot</code>). Токен хранится только на сервере.
         </div>
       )}
       {s?.configured && (

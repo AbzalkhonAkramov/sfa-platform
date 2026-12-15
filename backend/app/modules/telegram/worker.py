@@ -54,8 +54,9 @@ async def send_loop(api: TelegramApi, stop: asyncio.Event, every: float = 3) -> 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     if not get_settings().telegram_bot_token:
-        log.error("TELEGRAM_BOT_TOKEN не задан — бот не запущен")
-        return
+        # не выходим: иначе Docker будет перезапускать контейнер по кругу
+        log.warning("TELEGRAM_BOT_TOKEN не задан — бот выключен (задайте токен и перезапустите сервис)")
+        await asyncio.Event().wait()
     api = TelegramApi()
     me = await api.get_me()
     log.info("бот @%s запущен", me.get("username"))

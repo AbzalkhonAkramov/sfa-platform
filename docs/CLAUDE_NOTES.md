@@ -180,9 +180,16 @@
 ## Этап 9 — Telegram-бот
 - Схема `telegram`: binding (чат ↔ client|employee, несколько чатов на контрагента), link_code (одноразовый, 24 ч), message (очередь исходящих: pending/sent/failed, attempts, meta для акта).
 - Уведомления ставятся в очередь в транзакции документа (`telegram/notify.py`, импортирует только модели — без циклов): payment_created (клиенту, кнопки ✅/❌ → payment.client_confirmed), payment_disputed (сотрудникам с finance.payments_confirm), order_pending (сотрудникам с orders.approve, кнопки одобрить/отклонить → svc.transition + audit). Без TELEGRAM_BOT_TOKEN ничего не ставится.
-- Воркер `python -m app.modules.telegram.worker` (docker compose profile `bot`, один экземпляр): long polling + отправка очереди каждые 3 с; 403 → привязка снимается, сообщение failed; 5 попыток.
+- Воркер `python -m app.modules.telegram.worker` (сервис `bot` в compose, один экземпляр; без токена просто ждёт): long polling + отправка очереди каждые 3 с; 403 → привязка снимается, сообщение failed; 5 попыток.
 - Клиент в боте: /balance (итог + по направлениям), /act (акт за месяц текстом + xlsx через `finance.router.compute_statement`), /stop. Сотрудник: /pending.
 - Веб-API: /telegram/status, /links (clients.edit | settings.users), /bindings, /messages (+retry; без текста — там суммы), /send-act (finance.payments).
 - Web: `components/TelegramLink.tsx` (ссылка + QR + список чатов), кнопка «Telegram» в карточке клиента, `pages/defs/telegram.tsx` на «Интеграциях», отправка акта со страницы акта сверки.
 - Тексты бота пока только на русском.
 - Тесты: `tests/test_telegram.py` — Bot API подменён `httpx.MockTransport` через `telegram.api.TRANSPORT`.
+
+## Запуск в Docker
+- `docker compose up -d --build` — db, api (миграции + sync-access при старте), web (nginx: сборка фронта + прокси /api → api:8000, SPA fallback) на http://localhost:5180, bot.
+- Образы: `agentify-backend` (api и bot), `agentify-web`. В рантайме программы из /app/.venv/bin напрямую — `uv run` падал без домашней папки у пользователя app.
+- `backend/var` исключён из образа (.dockerignore): там dev-admin.txt и тестовые файлы.
+- Разработка без Docker по-прежнему: `docker compose up -d db` + uvicorn + vite (vite проксирует /api на :8000). Сначала `docker compose stop api web`, иначе порты 8000/5180 заняты.
+- После изменений кода: `docker compose up -d --build`.
