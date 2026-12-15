@@ -45,7 +45,8 @@ services:
     build: ./web
     image: agentify-web
     ports:
-      - "127.0.0.1:5180:80"
+      # на сервере: WEB_PORT=80 в файле .env рядом с docker-compose.yml — сайт будет доступен снаружи
+      - "${WEB_PORT:-127.0.0.1:5180}:80"
     restart: unless-stopped
     depends_on:
       api:
