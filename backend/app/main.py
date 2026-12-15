@@ -15,6 +15,7 @@ from app.modules.org import router as org
 from app.modules.ref import router as ref
 from app.modules.reports import router as reports
 from app.modules.sales import router as sales
+from app.modules.sync import router as sync
 
 
 def create_app() -> FastAPI:
@@ -46,6 +47,7 @@ def create_app() -> FastAPI:
         finance.router,
         reports.router,
         imports.router,
+        sync.router,
     )
     for r in routers:
         app.include_router(r, prefix="/api")

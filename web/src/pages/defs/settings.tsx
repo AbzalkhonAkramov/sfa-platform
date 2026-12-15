@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { mobileApi } from "@/api/mobile";
+import { ServerAppConfigModal } from "./team";
 import QRCode from "qrcode";
 import type {
   Column,
@@ -1835,26 +1837,73 @@ export const settingsPages: Record<string, () => ReactNode> = {
       )}
     />,
   ),
-  "/settings/applications": S(
-    <ListPage
-      def={dict(
-        "Мобильные приложения",
-        "applications",
-        [
-          { key: "version", title: "Версия" },
-          { key: "url", title: "Ссылка" },
-        ],
-        [
-          { key: "version", label: "Версия" },
-          { key: "url", label: "Ссылка на скачивание" },
-          {
-            key: "forceUpdate",
-            label: "Обязательное обновление",
-            type: "checkbox",
-          },
-        ],
-      )}
-    />,
-  ),
+  "/settings/applications": () =>
+    isServerMode() ? (
+      <SettingsLayout>
+        <MobileDevicesPage />
+      </SettingsLayout>
+    ) : (
+      <SettingsLayout>
+        <ListPage
+          def={dict(
+            "Мобильные приложения",
+            "applications",
+            [
+              { key: "version", title: "Версия" },
+              { key: "url", title: "Ссылка" },
+            ],
+            [
+              { key: "version", label: "Версия" },
+              { key: "url", label: "Ссылка на скачивание" },
+              {
+                key: "forceUpdate",
+                label: "Обязательное обновление",
+                type: "checkbox",
+              },
+            ],
+          )}
+        />
+      </SettingsLayout>
+    ),
   "/settings/backup": S(<BackupPage />),
 };
+
+/** Телефоны агентов: версия приложения, последняя синхронизация, неотправленные документы. */
+function MobileDevicesPage() {
+  const [cfg, setCfg] = useState(false);
+  const q = useQuery({
+    queryKey: ["mobile-devices"],
+    queryFn: mobileApi.devices,
+  });
+  const rows = (q.data ?? []).map((d) => ({
+    id: d.user_id,
+    ...d,
+    last: d.last_sync_at,
+  }));
+  return (
+    <div className="page">
+      <PageHeader
+        title="Мобильные приложения"
+        sub="Устройства агентов по последней синхронизации"
+      >
+        <button className="btn primary" onClick={() => setCfg(true)}>
+          Настройки приложения
+        </button>
+      </PageHeader>
+      {q.error && <div className="alert warn">{errorText(q.error)}</div>}
+      <div className="card">
+        <DataTable
+          columns={[
+            { key: "name", title: "Агент" },
+            { key: "device", title: "Устройство" },
+            { key: "app_version", title: "Версия" },
+            { key: "last", title: "Последняя синхронизация", kind: "datetime" },
+            { key: "pending", title: "Не отправлено", kind: "number" },
+          ]}
+          rows={rows}
+        />
+      </div>
+      {cfg && <ServerAppConfigModal onClose={() => setCfg(false)} />}
+    </div>
+  );
+}

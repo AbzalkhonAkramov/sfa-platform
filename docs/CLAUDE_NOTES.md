@@ -158,3 +158,11 @@
 - Заказ без agent_id берёт агента из закрепления клиента (слот 1) — sales/service.
 - Web: `api/reports.ts` (loadSales, loadOrderLines, templatesApi), серверные версии отчётов в `pages/defs/reports.tsx` (serverPages переопределяют mockPages в серверном режиме), `components/ServerImport.tsx`; `ImportSpec.server` и `ListDef.importServer` включают серверный импорт.
 - На моках остаются: визиты, ван-селлеры, долги по экспедиторам, дашборды (будут после полевого модуля).
+
+## Этап 7 — мобильное приложение агента (2026-12-15)
+- Backend `app/modules/sync/router.py`: `GET /sync/pull` (только сотрудник agent/vanseller/merchandiser; клиенты по закреплению + дни, балансы по направлениям, товары с текущими ценами, остатки основных складов направления агента (у ван-селлера — его машина), справочники, его заказы и оплаты за 30 дней, эффективные настройки), `POST /sync/status` (system.mobile_device), `GET/PUT /sync/config` (system.app_config: общие employee_id=NULL + переопределения агента; право team.app_config), `GET /sync/devices`. DEFAULT_CONFIG — разделы client/order/payment/visit/gps/sync.
+- Идемпотентность: `OrderIn.id` и `PaymentIn.id` (UUID с устройства); повтор от того же пользователя возвращает существующий документ, чужой — 409 id_taken.
+- Роль agent по умолчанию получила finance.payments (в существующих БД роли не меняются автоматически — включить в «Роли»).
+- `mobile/` — Flutter, пакет `agentify_agent`, applicationId/bundle `uz.agentify.agent`. Drift (`database.g.dart` в репозитории). BLoC/Cubit, get_it, Dio (X-Client: mobile, refresh в теле, авто-обновление на 401). Языки ru/uz. Тесты `test/offline_test.dart` (in-memory sqlite).
+- Сборка: `flutter build apk --debug` OK. iOS-симулятор: нет runtime iOS 27 в Xcode; `flutter build ios --simulator` падает на `lipo -verify_arch` (Flutter 3.41 + Xcode 27) — проблема окружения.
+- Нет в приложении пока: визиты/геозона/фото/аудит/GPS-трек (нужен полевой модуль на сервере), добавление клиентов, ван-селлинг, печать чеков, push.

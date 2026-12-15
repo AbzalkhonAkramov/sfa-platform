@@ -139,7 +139,7 @@ DEFAULT_ROLE_PERMISSIONS: dict[str, list[str]] = {
     ],
     "cashier": _group("finance") + ["orders.view", "clients.view", "reports.finance"],
     "storekeeper": _group("warehouse") + ["orders.view", "orders.print"],
-    "agent": ["orders.view", "orders.create", "clients.view", "clients.create"],
+    "agent": ["orders.view", "orders.create", "clients.view", "clients.create", "finance.payments"],
     "expeditor": ["orders.view", "finance.payments"],
     "merchandiser": ["clients.view"],
     "partner": ["orders.view", "reports.sales"],

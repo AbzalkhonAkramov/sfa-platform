@@ -35,6 +35,9 @@ class LineIn(BaseModel):
 
 
 class OrderIn(BaseModel):
+    id: uuid.UUID | None = Field(
+        None, description="UUID с устройства: повторная отправка того же заказа не создаёт дубль"
+    )
     kind: Kind = "sale"
     client_id: uuid.UUID
     agent_id: uuid.UUID | None = None
@@ -447,7 +450,13 @@ async def get_order(order_id: uuid.UUID, session: Session, user: CurrentUser):
 @router.post("/orders", response_model=OrderOut, status_code=201)
 async def create_order(body: OrderIn, request: Request, session: Session, user: CurrentUser):
     await check_perm(session, user, "orders.create")
+    if body.id and (dup := await session.get(SalesOrder, body.id)) is not None:  # повторная отправка с устройства
+        if dup.created_by != user.id:
+            raise AppError(409, "id_taken", "Заказ с таким идентификатором уже существует")
+        return (await _out(session, [dup], user, with_lines=True, with_log=True))[0]
     order = SalesOrder(number=await svc.next_number(session), created_by=user.id, updated_by=user.id)
+    if body.id:
+        order.id = body.id
     lines, client = await _fill(session, order, body, user)
     await _apply_rules(session, order, lines, client)
     session.add(order)

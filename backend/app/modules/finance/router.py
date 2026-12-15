@@ -126,6 +126,7 @@ def _day_start(d: date | None) -> datetime | None:
 
 # ---------- оплаты клиентов ----------
 class PaymentIn(BaseModel):
+    id: uuid.UUID | None = Field(None, description="UUID с устройства: повторная отправка не создаёт дубль")
     paid_at: datetime | None = None
     kind: Literal["payment", "refund"] = "payment"
     client_id: uuid.UUID
@@ -328,7 +329,13 @@ async def get_payment(pid: uuid.UUID, session: Session, user: CurrentUser):
 async def create_payment(body: PaymentIn, request: Request, session: Session, user: CurrentUser):
     """Кассир (право «Подтверждение оплат») вносит деньги сразу в кассу; оплата из поля ждёт подтверждения."""
     await check_perm(session, user, "finance.payments")
+    if body.id and (dup := await session.get(Payment, body.id)) is not None:  # повторная отправка с устройства
+        if dup.created_by != user.id:
+            raise AppError(409, "id_taken", "Оплата с таким идентификатором уже существует")
+        return (await _payments_out(session, [dup]))[0]
     p = Payment(created_by=user.id)
+    if body.id:
+        p.id = body.id
     await _fill_payment(session, p, body, user)
     cashier = "finance.payments_confirm" in await _perms(session, user) and p.collected_by is None
     if cashier:
