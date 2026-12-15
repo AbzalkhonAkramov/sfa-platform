@@ -176,3 +176,13 @@
 - sync/pull отдаёт visits за 7 дней; конфиг: visit.order_requires_visit, visit.photo_required, photo.max_width/quality.
 - Mobile: Drift schemaVersion 2 (orders.visitId, Visits, Photos). Outbox kinds visit/photo; фото отправляется multipart, после успеха локальный файл удаляется. Визит в очередь ставится при завершении; в очереди он идёт после заказов/фото того же визита. geolocator + image_picker; разрешения в AndroidManifest/Info.plist.
 - Web: `api/field.ts`, `pages/defs/field.tsx` (daily-visits с карточкой визита, visits, working-time, u-visits, photos и audit/photo-rating — галерея с оценкой).
+
+## Этап 9 — Telegram-бот
+- Схема `telegram`: binding (чат ↔ client|employee, несколько чатов на контрагента), link_code (одноразовый, 24 ч), message (очередь исходящих: pending/sent/failed, attempts, meta для акта).
+- Уведомления ставятся в очередь в транзакции документа (`telegram/notify.py`, импортирует только модели — без циклов): payment_created (клиенту, кнопки ✅/❌ → payment.client_confirmed), payment_disputed (сотрудникам с finance.payments_confirm), order_pending (сотрудникам с orders.approve, кнопки одобрить/отклонить → svc.transition + audit). Без TELEGRAM_BOT_TOKEN ничего не ставится.
+- Воркер `python -m app.modules.telegram.worker` (docker compose profile `bot`, один экземпляр): long polling + отправка очереди каждые 3 с; 403 → привязка снимается, сообщение failed; 5 попыток.
+- Клиент в боте: /balance (итог + по направлениям), /act (акт за месяц текстом + xlsx через `finance.router.compute_statement`), /stop. Сотрудник: /pending.
+- Веб-API: /telegram/status, /links (clients.edit | settings.users), /bindings, /messages (+retry; без текста — там суммы), /send-act (finance.payments).
+- Web: `components/TelegramLink.tsx` (ссылка + QR + список чатов), кнопка «Telegram» в карточке клиента, `pages/defs/telegram.tsx` на «Интеграциях», отправка акта со страницы акта сверки.
+- Тексты бота пока только на русском.
+- Тесты: `tests/test_telegram.py` — Bot API подменён `httpx.MockTransport` через `telegram.api.TRANSPORT`.

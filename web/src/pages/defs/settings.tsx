@@ -3,6 +3,7 @@ import { NavLink, useNavigate } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { mobileApi } from "@/api/mobile";
 import { ServerAppConfigModal } from "./team";
+import { ServerTelegramPanel } from "./telegram";
 import QRCode from "qrcode";
 import type {
   Column,
@@ -1309,7 +1310,8 @@ function ClosingPage() {
 
 function IntegrationsPage() {
   const [open, setOpen] = useState<string | null>(null);
-  const items = [
+  const server = isServerMode();
+  const all = [
     {
       name: "Telegram-бот",
       desc: "Уведомления сотрудникам, акт сверки и подтверждение оплат для клиентов",
@@ -1326,9 +1328,11 @@ function IntegrationsPage() {
       status: "Не подключено",
     },
   ];
+  const items = server ? all.filter((i) => i.name !== "Telegram-бот") : all;
   return (
     <div className="page">
       <PageHeader title="Интеграции" />
+      {server && <ServerTelegramPanel />}
       <div className="grid-2">
         {items.map((i) => (
           <div

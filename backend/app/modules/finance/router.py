@@ -34,6 +34,7 @@ from app.modules.org.models import Employee
 from app.modules.ref.models import MODELS
 from app.modules.sales.models import SalesOrder
 from app.modules.system.audit import audit
+from app.modules.telegram import notify
 
 router = APIRouter(tags=["finance"])
 ZERO = Decimal(0)
@@ -361,6 +362,7 @@ async def create_payment(body: PaymentIn, request: Request, session: Session, us
         after=body.model_dump(),
         ip=client_ip(request),
     )
+    await notify.payment_created(session, p)
     await session.commit()
     await session.refresh(p)
     return (await _payments_out(session, [p]))[0]
@@ -826,6 +828,18 @@ async def statement(
 ):
     """Акт сверки: сальдо на начало, проводки за период (сторно-пары взаимно исключаются), сальдо на конец."""
     await check_perm(session, user, "finance.payments" if party_type == "client" else "finance.suppliers")
+    return await compute_statement(session, party_type, party_id, date_from, date_to, trade_direction_id)
+
+
+async def compute_statement(
+    session: AsyncSession,
+    party_type: str,
+    party_id: uuid.UUID,
+    date_from: date,
+    date_to: date,
+    trade_direction_id: uuid.UUID | None = None,
+) -> Statement:
+    """Расчёт акта сверки без проверки прав (используется и Telegram-ботом для клиента)."""
     base = select(LedgerEntry).where(LedgerEntry.party_type == party_type, LedgerEntry.party_id == party_id)
     if trade_direction_id:
         base = base.where(LedgerEntry.trade_direction_id == trade_direction_id)

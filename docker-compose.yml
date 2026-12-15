@@ -32,6 +32,22 @@ services:
       db:
         condition: service_healthy
 
+  # Telegram-бот (long polling): запускается, только если в backend/.env задан TELEGRAM_BOT_TOKEN.
+  # Ровно один экземпляр. `docker compose --profile bot up -d`
+  bot:
+    build: ./backend
+    profiles: ["bot"]
+    command: ["uv", "run", "--no-dev", "python", "-m", "app.modules.telegram.worker"]
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      DATABASE_URL: postgresql+asyncpg://agentify:${POSTGRES_PASSWORD:-agentify}@db:5432/agentify
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   pgdata:
   media:

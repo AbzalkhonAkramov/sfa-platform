@@ -36,7 +36,7 @@ def _is_async(item) -> bool:
     return inspect.iscoroutinefunction(getattr(item, "function", None))
 
 
-SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales", "finance", "field")
+SCHEMAS = ("identity", "system", "ref", "org", "inventory", "catalog", "crm", "sales", "finance", "field", "telegram")
 
 
 @pytest.fixture(scope="session", autouse=True)

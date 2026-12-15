@@ -10,6 +10,7 @@ import { date, money } from '@/format';
 import { CashTransferModal } from './details';
 import { openModal } from '@/components/ModalHost';
 import { useQuery } from '@tanstack/react-query';
+import { tgApi } from '@/api/telegram';
 import { isServerMode } from '@/api/auth';
 import { errorText } from '@/api/http';
 import { loadBalances, loadBusinessBalance, loadCashFlow, loadOrderDebts, loadPnl, loadStatement, loadTurnover } from '@/api/finance';
@@ -106,6 +107,12 @@ function ReconciliationPage({ supplier }: { supplier?: boolean }) {
   const toast = useToast();
   const tgClient = supplier ? undefined : db.clients.find((x) => x.name === name);
   const server = isServerMode();
+  const tgLinks = useQuery({
+    queryKey: ['tg-bindings', 'client', tgClient?.id],
+    queryFn: () => tgApi.bindings('client', tgClient!.id),
+    enabled: server && tg && !!tgClient,
+  });
+  const tgLinked = server ? (tgLinks.data?.length ?? 0) > 0 : !!tgClient?.telegram;
   const partyId = (supplier ? db.suppliers : db.clients).find((x) => x.name === name)?.id;
   const sq = useQuery({
     queryKey: ['statement', supplier, partyId, from, to],
@@ -187,8 +194,18 @@ function ReconciliationPage({ supplier }: { supplier?: boolean }) {
                 </button>
                 <button
                   className="btn primary"
-                  disabled={!tgClient?.telegram}
-                  onClick={() => {
+                  disabled={!tgLinked}
+                  onClick={async () => {
+                    if (server) {
+                      try {
+                        await tgApi.sendAct(tgClient!.id, from, to);
+                        toast('Акт поставлен в очередь: клиент получит его в Telegram файлом Excel');
+                        setTg(false);
+                      } catch (e) {
+                        toast(errorText(e));
+                      }
+                      return;
+                    }
                     db.telegramOutbox = [{ id: newId('tg'), at: new Date().toISOString(), to: name, text: tgText, status: 'В очереди' }, ...(db.telegramOutbox ?? [])];
                     toast('Акт поставлен в очередь отправки через Telegram-бот');
                     setTg(false);
@@ -199,9 +216,13 @@ function ReconciliationPage({ supplier }: { supplier?: boolean }) {
               </>
             }
           >
-            {!tgClient?.telegram && <div className="alert warn">Клиент ещё не подключил Telegram-бота. Отправка станет доступна после подключения.</div>}
-            <div className="small muted">Текст сообщения:</div>
-            <pre className="card card-pad" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{tgText}</pre>
+            {!tgLinked && !(server && tgLinks.isLoading) && <div className="alert warn">Клиент ещё не подключил Telegram-бота. Подключить можно в карточке клиента — кнопка «Telegram».</div>}
+            {server ? (
+              <div className="small muted">Клиент получит акт сверки за выбранный период: итоги сообщением и подробный акт файлом Excel.</div>
+            ) : (
+              <div className="small muted">Текст сообщения:</div>
+            )}
+            {!server && <pre className="card card-pad" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{tgText}</pre>}
           </Modal>
         )}
         <DataTable

@@ -64,7 +64,7 @@ export function paymentRow(p: any): Row {
     cashbox: nameOf('cashboxes', p.cashbox_id),
     status: PAY_STATUS[p.status] ?? p.status,
     statusCode: p.status,
-    clientConfirmed: p.client_confirmed ? 'Да' : '—',
+    clientConfirmed: p.client_confirmed === true ? 'Да' : p.client_confirmed === false ? 'Нет — спорная' : '—',
     comment: p.comment ?? '',
     createdBy: p.created_by_name ?? '',
     confirmedAt: p.confirmed_at,

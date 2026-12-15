@@ -19,6 +19,7 @@ from app.modules.org.models import Employee
 from app.modules.sales import service as svc
 from app.modules.sales.models import SalesOrder, SalesOrderLine, SalesOrderStatusLog, Trip
 from app.modules.system.audit import audit
+from app.modules.telegram import notify
 
 router = APIRouter(tags=["orders"])
 Kind = Literal["sale", "shelf_return", "exchange"]
@@ -478,6 +479,7 @@ async def create_order(body: OrderIn, request: Request, session: Session, user: 
         after=_snap(order, lines),
         ip=client_ip(request),
     )
+    await notify.order_pending(session, order)
     await session.commit()
     await session.refresh(order)
     return (await _out(session, [order], user, with_lines=True, with_log=True))[0]
@@ -519,6 +521,8 @@ async def update_order(order_id: uuid.UUID, body: OrderIn, request: Request, ses
         after=_snap(order, lines),
         ip=client_ip(request),
     )
+    if frm != "pending_approval":  # повторно на одобрение — уведомляем снова
+        await notify.order_pending(session, order)
     await session.commit()
     await session.refresh(order)
     return (await _out(session, [order], user, with_lines=True, with_log=True))[0]

@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     # файлы (фото визитов); в Docker — том /app/var/media
     media_dir: str = "var/media"
     max_photo_mb: int = 8
+    # Telegram-бот; без токена уведомления не ставятся в очередь, воркер не запускается
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""  # необязательно: иначе берётся из getMe
+    telegram_api_base: str = "https://api.telegram.org"
 
     @field_validator("jwt_secret")
     @classmethod

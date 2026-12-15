@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Send } from 'lucide-react';
+import { TelegramLinkModal } from '@/components/TelegramLink';
+import { isServerMode } from '@/api/auth';
 import type { FormDef, ListDef, Row } from '@/components/types';
 import { ListPage } from '@/pages/ListPage';
 import { DataTable } from '@/components/DataTable';
@@ -166,6 +168,7 @@ function ClientViewPage() {
   const m = useMutate('clients');
   const [tab, setTab] = useState('Профиль');
   const [edit, setEdit] = useState(false);
+  const [tg, setTg] = useState(false);
   const c = db.clients.find((x) => x.id === id);
   if (!c) return <div className="empty">Клиент не найден</div>;
   const orders = db.orders.filter((o) => o.clientId === c.id);
@@ -188,6 +191,11 @@ function ClientViewPage() {
           {c.status === 'pending' && <Badge color="orange">Ждёт проверки</Badge>}
         </div>
         <div className="row">
+          {isServerMode() && (
+            <button className="btn" onClick={() => setTg(true)}>
+              <Send size={14} /> Telegram
+            </button>
+          )}
           <button className="btn" onClick={() => nav('/orders/new')}>
             Новый заказ
           </button>
@@ -269,6 +277,7 @@ function ClientViewPage() {
           <DataTable columns={[{ key: 'code', title: 'Код' }, { key: 'type', title: 'Тип' }, { key: 'serial', title: 'Серийный №' }, { key: 'installedAt', title: 'Установлено', kind: 'date' }, { key: 'status', title: 'Статус', kind: 'status' }]} rows={db.equipment.filter((e) => e.client === c.name)} />
         )}
       </div>
+      {tg && <TelegramLinkModal partyType="client" partyId={c.id} name={c.name} onClose={() => setTg(false)} />}
       {edit && (
         <FormModal
           def={clientForm}
