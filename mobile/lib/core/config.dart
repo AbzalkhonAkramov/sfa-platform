@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Адрес API. Порядок: значение, введённое в приложении (ServerConfig) →
-/// `--dart-define=API_BASE_URL=...` → адрес по умолчанию для эмулятора.
+/// `--dart-define=API_BASE_URL=...` (релиз: https://abzalxon.me) → адрес по умолчанию для эмулятора.
 class AppConfig {
   static const String _override = String.fromEnvironment('API_BASE_URL');
   static const String appVersion = '0.1.0';
