@@ -2,7 +2,10 @@
 # `docker compose up -d db` — только база (для разработки с uvicorn и vite локально).
 services:
   db:
-    image: postgis/postgis:16-3.4
+    # официальный образ: есть и amd64, и arm64 (Graviton). PostGIS проекту не нужен.
+    # bullseye — та же система, что у прежнего postgis/postgis:16-3.4, существующие данные подходят без переноса
+    image: postgres:16-bullseye
+    restart: unless-stopped
     environment:
       POSTGRES_DB: agentify
       POSTGRES_USER: agentify
@@ -45,7 +48,8 @@ services:
     build: ./web
     image: agentify-web
     ports:
-      - "127.0.0.1:5180:80"
+      # на сервере: WEB_PORT=80 в файле .env рядом с docker-compose.yml — сайт будет доступен снаружи
+      - "${WEB_PORT:-127.0.0.1:5180}:80"
     restart: unless-stopped
     depends_on:
       api:
