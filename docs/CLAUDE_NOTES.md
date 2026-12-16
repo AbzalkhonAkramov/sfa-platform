@@ -216,3 +216,11 @@
 - Дашборды «Супервайзер» (/field/summary + /sync/devices) и «Продажи» (/reports/sales за период) в серверном режиме считаются сервером; даты — текущие, не 13.12.2026.
 - Даты: `format.ts: localInput/localDay`. toISOString().slice() давал UTC (−5 ч в Ташкенте): дата заказа по умолчанию, фильтр периода в ListPage, datetime-поля Form (ISO с Z в datetime-local показывался пустым).
 - Проверка потока делалась во временной БД agentify_flow (API :8001, vite :5182, затем DROP) — dev-база без тестовых данных.
+
+## Сервер (продакшен)
+- AWS EC2 Ubuntu 26.04 x86_64, 1 ГБ RAM + 1 ГБ swap, диск 6.7 ГБ. https://abzalxon.me (и www) → 16.179.11.164. SSH: `ssh -i ~/Downloads/warehouse.pem ubuntu@abzalxon.me`.
+- Внешний nginx (`/etc/nginx/sites-available/agentify`) → 127.0.0.1:5180 (контейнер web) → /api → api. HTTPS — certbot --nginx, автопродление (certbot.timer), HTTP → 301 на HTTPS.
+- На сервере нет git: `deploy/deploy.sh` (на Mac) копирует `git archive HEAD` без mobile/, `docker compose up -d --build`, чистит кэш сборки, проверяет /api/health. Деплоится только закоммиченное. `.env` и `backend/.env` на сервере не перезаписываются (ENV=prod, CORS_ORIGINS https-домен, случайные POSTGRES_PASSWORD и JWT_SECRET).
+- Бэкапы: cron ubuntu `30 21 * * *` (02:30 Ташкент) → `deploy/backup.sh` → ~/backups (pg_dump -Fc + media.tgz, 14 дней). Копия на Mac: `deploy/pull-backups.sh`. Восстановление проверено (pg_restore в временную БД).
+- Логи контейнеров ограничены (json-file 10m × 3). api: FORWARDED_ALLOW_IPS=* (порт только на localhost).
+- Сборка amd64 на Mac (эмуляция) падала по таймауту загрузки пакетов — образы собираются на сервере.

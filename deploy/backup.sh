@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Резервная копия на сервере: база (pg_dump, формат custom) + фото (том media).
-# Ставится в cron пользователя ubuntu: каждый день в 02:30, хранится KEEP_DAYS дней.
-#   crontab: 30 2 * * * $HOME/sfa-platform/deploy/backup.sh >> $HOME/backups/backup.log 2>&1
+# Ставится в cron пользователя ubuntu: каждый день в 02:30 по Ташкенту (21:30 UTC), хранится KEEP_DAYS дней.
+#   crontab: 30 21 * * * $HOME/sfa-platform/deploy/backup.sh >> $HOME/backups/backup.log 2>&1
 # Восстановление базы:
 #   docker compose exec -T db pg_restore -U agentify -d agentify --clean --if-exists < ~/backups/db-....dump
 set -euo pipefail
