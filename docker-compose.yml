@@ -1,7 +1,15 @@
 # `docker compose up -d --build` — всё: база, сервер, веб (http://localhost:5180) и Telegram-бот.
 # `docker compose up -d db` — только база (для разработки с uvicorn и vite локально).
+# логи контейнеров: не больше 3 файлов по 10 МБ на сервис (иначе диск заполняется)
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
+    logging: *logging
     # официальный образ: есть и amd64, и arm64 (Graviton). PostGIS проекту не нужен.
     # bullseye — та же система, что у прежнего postgis/postgis:16-3.4, существующие данные подходят без переноса
     image: postgres:16-bullseye
@@ -22,6 +30,7 @@ services:
       retries: 20
 
   api:
+    logging: *logging
     build: ./backend
     image: agentify-backend
     env_file:
@@ -29,6 +38,8 @@ services:
         required: false
     environment:
       DATABASE_URL: postgresql+asyncpg://agentify:${POSTGRES_PASSWORD:-agentify}@db:5432/agentify
+      # api доступен только через web/nginx (порт открыт на 127.0.0.1) — заголовкам X-Forwarded-* можно доверять
+      FORWARDED_ALLOW_IPS: "*"
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -45,6 +56,7 @@ services:
       start_period: 20s
 
   web:
+    logging: *logging
     build: ./web
     image: agentify-web
     ports:
@@ -57,6 +69,7 @@ services:
 
   # Telegram-бот (long polling). Без TELEGRAM_BOT_TOKEN в backend/.env просто ждёт. Ровно один экземпляр.
   bot:
+    logging: *logging
     image: agentify-backend  # тот же образ, что у api
     command: ["python", "-m", "app.modules.telegram.worker"]
     restart: unless-stopped
