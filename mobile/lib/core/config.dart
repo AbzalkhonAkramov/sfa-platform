@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 /// `--dart-define=API_BASE_URL=...` (релиз: https://abzalxon.me) → адрес по умолчанию для эмулятора.
 class AppConfig {
   static const String _override = String.fromEnvironment('API_BASE_URL');
-  static const String appVersion = '0.1.0';
+  static const String appVersion = '0.2.0';
 
   static String? _runtime;
 

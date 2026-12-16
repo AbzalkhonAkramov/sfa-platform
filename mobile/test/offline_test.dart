@@ -50,6 +50,7 @@ Map<String, dynamic> snapshot({double stock = 10, List<Map<String, dynamic>> ord
       'code': 'P1',
       'name': 'Сок',
       'category_id': 'cat',
+      'unit_id': 'u1',
       'pcs_in_block': 12,
       'barcodes': ['4780001'],
       'prices': {'pt': 1000},
@@ -139,6 +140,7 @@ void main() {
     expect(cfg.showBalance, isTrue); // значение по умолчанию
     final cat = await repo.catalog(priceTypeId: 'pt', warehouseId: 'w1');
     expect(cat.firstWhere((i) => i.product.id == 'p1').price, 1000);
+    expect(cat.firstWhere((i) => i.product.id == 'p1').product.unitId, 'u1');
     expect(cat.firstWhere((i) => i.product.id == 'p2').available, 0);
     expect(await repo.defaultPriceType(clients.first), 'pt');
   });
@@ -156,6 +158,9 @@ void main() {
     );
     var cat = await repo.catalog(priceTypeId: 'pt', warehouseId: 'w1');
     expect(cat.firstWhere((i) => i.product.id == 'p1').available, 7);
+    // карточка товара: остаток по складам с тем же локальным резервом
+    expect(await repo.productStock('p1'), {'w1': 7});
+    expect(await repo.productStock('p2'), {'w1': 0});
 
     // новый снимок не стирает неотправленный заказ
     await applySnapshot(db, snapshot());

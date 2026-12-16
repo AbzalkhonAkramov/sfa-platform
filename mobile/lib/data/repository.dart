@@ -164,6 +164,26 @@ class Repository {
     ];
   }
 
+  /// Доступный остаток одного товара по каждому складу агента (за вычетом неотправленных заказов).
+  Future<Map<String, double>> productStock(String productId) async {
+    final m = {for (final w in await warehouses()) w.id: 0.0};
+    for (final s in await (db.select(db.stockRows)..where((s) => s.productId.equals(productId))).get()) {
+      m[s.warehouseId] = s.available;
+    }
+    final local =
+        await (db.select(db.orders)..where(
+          (o) => o.status.equals('outbox') & o.warehouseId.isNotNull() & o.kind.isIn(['sale', 'exchange']),
+        )).get();
+    for (final o in local) {
+      for (final l in (jsonDecode(o.linesJson) as List).cast<Map<String, dynamic>>()) {
+        if (l['product_id'] == productId && m.containsKey(o.warehouseId)) {
+          m[o.warehouseId!] = m[o.warehouseId!]! - (l['qty'] as num).toDouble();
+        }
+      }
+    }
+    return m;
+  }
+
   Future<Map<String, Product>> productsById() async => {for (final p in await db.select(db.products).get()) p.id: p};
 
   // ---------- заказы и оплаты ----------
