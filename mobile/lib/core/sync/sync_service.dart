@@ -238,6 +238,7 @@ Future<void> applySnapshot(AppDatabase db, Map<String, dynamic> data) async {
             categoryId: Value(p['category_id']),
             brandId: Value(p['brand_id']),
             directionId: Value(p['trade_direction_id']),
+            unitId: Value(p['unit_id']),
             pcsInBlock: Value((p['pcs_in_block'] as num?)?.toInt() ?? 1),
             sellByBlock: Value(p['sell_by_block'] == true),
             barcodes: Value((p['barcodes'] as List? ?? []).join(',')),

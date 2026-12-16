@@ -46,6 +46,7 @@ class Products extends Table {
   TextColumn get categoryId => text().nullable()();
   TextColumn get brandId => text().nullable()();
   TextColumn get directionId => text().nullable()();
+  TextColumn get unitId => text().nullable()();
   IntColumn get pcsInBlock => integer().withDefault(const Constant(1))();
   BoolColumn get sellByBlock => boolean().withDefault(const Constant(false))();
   TextColumn get barcodes => text().withDefault(const Constant(''))();
@@ -208,7 +209,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -221,6 +222,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.addColumn(clients, clients.syncState);
         await m.addColumn(clients, clients.syncError);
+      }
+      if (from < 4) {
+        await m.addColumn(products, products.unitId);
       }
     },
   );
