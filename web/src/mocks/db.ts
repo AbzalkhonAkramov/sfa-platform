@@ -197,6 +197,10 @@ db.clients = Array.from({ length: 240 }, (_, i) => {
     active: i % 31 !== 0,
     createdAt: daysAgo(int(5, 700)),
   };
+}).map((c) => {
+  // те же поля, что даёт сервер: все агенты с днями, общий набор дней, наличие координат
+  const agents = [c.agent, c.agent2].filter(Boolean);
+  return { ...c, agents, agentDays: agents.map((a) => `${a} (${c.day})`).join('\n'), visitDays: [c.day], gps: 'Есть' };
 });
 
 // ---------- поставщики, кассы ----------
