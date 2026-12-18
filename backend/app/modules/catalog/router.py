@@ -171,7 +171,10 @@ async def product_before(session: AsyncSession, row: Product, data: dict, user: 
         if row.code:
             data.pop("code")  # код не стирается
         else:
-            n = await session.scalar(text("SELECT nextval('catalog.product_code_seq')"))
+            while True:  # код мог быть задан вручную или пришёл из импорта — занятые пропускаем
+                n = await session.scalar(text("SELECT nextval('catalog.product_code_seq')"))
+                if not await session.scalar(select(Product.id).where(Product.code == f"{n:05d}")):
+                    break
             data["code"] = f"{n:05d}"
 
 
