@@ -134,18 +134,27 @@ class Repository {
   Future<Client?> client(String id) => (db.select(db.clients)..where((c) => c.id.equals(id))).getSingleOrNull();
 
   // ---------- каталог ----------
+  /// Значение warehouseId для «Все склады».
+  static const allWarehouses = '*';
+
   /// Товары с ценой выбранного типа и доступным остатком склада за вычетом неотправленных заказов.
   Future<List<CatalogItem>> catalog({String? priceTypeId, String? warehouseId}) async {
     final products = await (db.select(db.products)..orderBy([(p) => OrderingTerm.asc(p.sort)])).get();
     Map<String, double>? avail;
     if (warehouseId != null) {
-      avail = {
-        for (final s in await (db.select(db.stockRows)..where((s) => s.warehouseId.equals(warehouseId))).get())
-          s.productId: s.available,
-      };
+      // allWarehouses — сумма по всем складам агента
+      final all = warehouseId == allWarehouses;
+      avail = {};
+      final rows = await (db.select(db.stockRows)..where((s) => all ? const Constant(true) : s.warehouseId.equals(warehouseId))).get();
+      for (final s in rows) {
+        avail[s.productId] = (avail[s.productId] ?? 0) + s.available;
+      }
       final local =
           await (db.select(db.orders)..where(
-            (o) => o.status.equals('outbox') & o.warehouseId.equals(warehouseId) & o.kind.isIn(['sale', 'exchange']),
+            (o) =>
+                o.status.equals('outbox') &
+                (all ? o.warehouseId.isNotNull() : o.warehouseId.equals(warehouseId)) &
+                o.kind.isIn(['sale', 'exchange']),
           )).get();
       for (final o in local) {
         for (final l in (jsonDecode(o.linesJson) as List).cast<Map<String, dynamic>>()) {
