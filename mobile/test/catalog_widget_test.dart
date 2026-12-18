@@ -5,7 +5,9 @@ import 'package:agentify_agent/core/sync/sync_cubit.dart';
 import 'package:agentify_agent/core/sync/sync_service.dart';
 import 'package:agentify_agent/features/catalog/catalog_page.dart';
 import 'package:agentify_agent/features/catalog/product_page.dart';
-import 'package:agentify_agent/features/orders/new_order_page.dart';
+import 'package:agentify_agent/features/clients/client_page.dart';
+import 'package:agentify_agent/features/clients/clients_page.dart';
+import 'package:agentify_agent/features/visits/visits_page.dart';
 import 'package:agentify_agent/l10n/locale_cubit.dart';
 import 'package:agentify_agent/l10n/messages.dart';
 import 'package:drift/native.dart';
@@ -92,46 +94,81 @@ void main() {
     }
   }
 
-  testWidgets('catalog shows price and stock, filters, opens product card', (t) async {
+  testWidgets('stock tab: all warehouses, totals, filter, product sheet', (t) async {
     await boot(t);
     await t.pumpWidget(app(const CatalogPage()));
     await settle(t);
 
+    expect(find.text('Все склады'), findsOneWidget);
     expect(find.text('Сок яблочный'), findsOneWidget);
-    expect(find.text('Вода'), findsOneWidget);
-    expect(find.text('12 000'), findsOneWidget);
-    // склады по алфавиту: первым выбран «Второй»
-    expect(find.text('5 бут'), findsOneWidget);
-    expect(find.text('0 шт'), findsNWidgets(2));
+    expect(find.text('45 бут'), findsOneWidget); // 40 + 5
+    expect(find.text('нет'), findsNWidgets(2));
+    expect(find.text('19'), findsNothing);
+    expect(find.text('540 000'), findsWidgets); // 45 × 12 000
 
-    await t.tap(find.text('В наличии'));
-    await t.pump();
-    expect(find.text('Вода'), findsNothing);
-    expect(find.text('Сок яблочный'), findsOneWidget);
+    // склад «Второй»
+    await t.tap(find.text('Все склады'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Второй').last);
+    await settle(t);
+    expect(find.text('5 бут'), findsOneWidget);
 
     await t.tap(find.text('Сок яблочный'));
     await t.pump(const Duration(milliseconds: 500));
     await settle(t);
-    expect(find.text('Остатки по складам'), findsOneWidget);
-    expect(find.text('Доступно: 45 бут'), findsOneWidget);
     Finder onCard(String text) => find.descendant(of: find.byType(ProductPage), matching: find.text(text));
+    expect(onCard('Остатки по складам'), findsOneWidget);
     expect(onCard('40 бут'), findsOneWidget);
     expect(onCard('5 бут'), findsOneWidget);
-    expect(find.text('Бренд Тест'), findsOneWidget);
-    expect(find.text('12 бут'), findsOneWidget); // в блоке
+    await t.scrollUntilVisible(
+      onCard('Бренд Тест'),
+      200,
+      scrollable: find.descendant(of: find.byType(ProductPage), matching: find.byType(Scrollable)).first,
+    );
+    expect(onCard('Бренд Тест'), findsOneWidget);
     expect(t.takeException(), isNull);
     await shutdown(t);
   });
 
-  testWidgets('order tab lists today clients, all on toggle', (t) async {
+  testWidgets('visits tab: today route and summary; clients tab: weekday tabs', (t) async {
     await boot(t);
-    await t.pumpWidget(app(const NewOrderPage()));
+    await t.pumpWidget(app(const VisitsPage()));
     await settle(t);
     expect(find.text('Магазин А'), findsOneWidget);
     expect(find.text('Магазин Б'), findsNothing);
-    await t.tap(find.textContaining('Все'));
+    expect(find.text('Визиты (0/1)'), findsOneWidget);
+    expect(find.text('Баланс: -2 500'), findsOneWidget);
+    await t.tap(find.text('Итоги'));
+    await t.pumpAndSettle();
     await settle(t);
+    expect(find.text('Осталось'), findsOneWidget);
+    expect(t.takeException(), isNull);
+
+    await t.pumpWidget(app(const ClientsPage()));
+    await settle(t);
+    expect(find.text('Все (2)'), findsOneWidget);
     expect(find.text('Магазин Б'), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await shutdown(t);
+  });
+
+  testWidgets('client card shows action bar; order form asks warehouse first', (t) async {
+    await boot(t);
+    await t.pumpWidget(app(const ClientPage(clientId: 'c1')));
+    await settle(t);
+    expect(find.text('Магазин А'), findsOneWidget);
+    expect(find.text('Добавить заказ'), findsOneWidget);
+    expect(find.text('Пока нет действий'), findsOneWidget);
+
+    await t.tap(find.text('Добавить заказ'));
+    await t.pump(const Duration(milliseconds: 500));
+    await settle(t);
+    expect(find.text('1. Склад'), findsOneWidget);
+    await t.tap(find.text('Основной'));
+    await settle(t);
+    expect(find.text('Сок яблочный'), findsOneWidget);
+    expect(find.text('Вода'), findsOneWidget);
+    expect(find.text('Печенье'), findsNothing); // без цены
     expect(t.takeException(), isNull);
     await shutdown(t);
   });

@@ -13,6 +13,8 @@ String qty(num value) => _qtyFmt.format(value).replaceAll(',', ' ').replaceAll('
 
 String dateTime(DateTime d) => DateFormat('dd.MM.yyyy HH:mm').format(d);
 
+String time(DateTime d) => DateFormat('HH:mm').format(d);
+
 String date(DateTime d) => DateFormat('dd.MM.yyyy').format(d);
 
 /// Ввод числа с запятой или точкой и пробелами.
