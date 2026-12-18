@@ -250,13 +250,14 @@ const ordersDef: ListDef = {
   filters: [
     { key: 'status', label: 'Статус заявки', options: ORDER_STATUSES },
     { key: 'kind', label: 'Тип заявки', options: ORDER_KINDS },
+    { key: 'clientCategory', label: 'Категория клиента' },
     { key: 'territory', label: 'Территория' },
     { key: 'supervisor', label: 'Супервайзер' },
     { key: 'agent', label: 'Агент' },
     { key: 'expeditor', label: 'Экспедитор' },
+    { key: 'priceType', label: 'Тип цены' },
     { key: 'direction', label: 'Направление торговли' },
     { key: 'warehouse', label: 'Склад' },
-    { key: 'priceType', label: 'Тип цены' },
     { key: 'tag', label: 'Тег заказа' },
   ],
   kpis: (rows) =>

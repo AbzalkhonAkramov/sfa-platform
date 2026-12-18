@@ -182,7 +182,8 @@ export function ListPage({ def }: { def: ListDef }) {
 
   const filterOptions = (key: string, given?: string[] | (() => string[])) => {
     if (given) return typeof given === 'function' ? given() : given;
-    return [...new Set(source.map((r) => r[key]).filter((v) => v !== '' && v != null).map(String))].sort((a, b) => a.localeCompare(b, 'ru'));
+    // поле-список (все агенты клиента, все дни визита) даёт по значению на каждый элемент
+    return [...new Set(source.flatMap((r) => (Array.isArray(r[key]) ? r[key] : [r[key]])).filter((v) => v !== '' && v != null).map(String))].sort((a, b) => a.localeCompare(b, 'ru'));
   };
 
   const rows = useMemo(() => {
@@ -190,7 +191,7 @@ export function ListPage({ def }: { def: ListDef }) {
     if (def.activeToggle) r = r.filter((x) => (tab === 'Неактивные' ? x.active === false : x.active !== false));
     const t = def.tabs?.find((x) => x.title === tab);
     if (t) r = r.filter(t.filter);
-    for (const [k, vals] of Object.entries(applied)) if (vals.length) r = r.filter((x) => vals.includes(String(x[k])));
+    for (const [k, vals] of Object.entries(applied)) if (vals.length) r = r.filter((x) => (Array.isArray(x[k]) ? x[k].some((v: unknown) => vals.includes(String(v))) : vals.includes(String(x[k]))));
     if (def.dateField && def.dateField !== 'none' && (from || to)) {
       r = r.filter((x) => {
         const d = localDay(x[def.dateField!]);

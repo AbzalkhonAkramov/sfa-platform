@@ -553,13 +553,19 @@ const clientRow = (c: any): Row => {
     row[days] = asg ? asg.weekdays.map((d: number) => WEEK[d - 1]) : [];
     row[period] = asg ? PERIOD_NAMES[asg.week_period] : "";
   }
-  row.day = (row.days1 as string[]).join(", ");
+  // как в списке клиентов SalesDoctor: все агенты со своими днями и общий набор дней
+  const slots = AGENT_KEYS.map(([a, days]) => ({ name: row[a] as string, days: row[days] as string[] })).filter((x) => x.name);
+  row.agents = slots.map((x) => x.name);
+  row.agentDays = slots.map((x) => (x.days.length ? `${x.name} (${x.days.join(", ")})` : x.name)).join("\n");
+  row.visitDays = WEEK.filter((d) => slots.some((x) => x.days.includes(d)));
+  row.day = (row.visitDays as string[]).join(", ");
   row.tags = (c.tag_ids as string[])
     .map((t) => nameOf("tags", t))
     .filter(Boolean);
   row.lat = c.lat === null ? null : Number(c.lat);
   row.lng = c.lng === null ? null : Number(c.lng);
   row.location = row.lat !== null ? { lat: row.lat, lng: row.lng } : null;
+  row.gps = row.location ? "Есть" : "Нет";
   row.balance = Number(c.balance);
   row.debt = Math.max(0, -row.balance);
   row.createdAt = c.created_at ?? "";
@@ -735,7 +741,7 @@ export async function preloadServerData(groups: Record<string, Adapter>[] = []) 
   await loadEmployees().catch(() => (employees = []));
   await fill(Object.keys(EMP_KINDS), REF_ADAPTERS);
   await fill(["warehouses", "suppliers", "products", "clients"], REF_ADAPTERS);
-  for (const g of groups) await fill(Object.keys(g), g);
+  await Promise.all(groups.map((g) => fill(Object.keys(g), g))); // группы независимы — грузим параллельно
   try {
     db.company = [await loadCompany()];
   } catch {
