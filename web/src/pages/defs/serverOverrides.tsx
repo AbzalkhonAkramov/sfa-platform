@@ -4,8 +4,10 @@ import { loadVisitRows } from '@/api/field';
 import { loadSales } from '@/api/reports';
 import { PhotosPage, ServerVisitModal } from './field';
 import { ServerReport } from './warehouse';
+import { plansServerPages } from './plansServer';
 
 export const SERVER_PAGES: Record<string, () => ReactNode> = {
+  ...plansServerPages,
   // отказы = визиты с результатом «Отказ» (мобильное приложение, /field/visits)
   '/orders/rejects': () => (
     <ServerReport

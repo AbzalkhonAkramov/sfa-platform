@@ -13,6 +13,7 @@ from app.modules.imports import router as imports
 from app.modules.inventory import docs as stock_docs
 from app.modules.inventory import router as inventory
 from app.modules.org import router as org
+from app.modules.plans import router as plans
 from app.modules.ref import router as ref
 from app.modules.reports import router as reports
 from app.modules.sales import router as sales
@@ -52,6 +53,7 @@ def create_app() -> FastAPI:
         imports.router,
         sync.router,
         field.router,
+        plans.router,
         telegram.router,
         periods.router,
     )
