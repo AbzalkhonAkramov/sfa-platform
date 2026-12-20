@@ -81,7 +81,7 @@ function ServerSupervisorDashboard() {
         <Kpi label="Визиты" value={`${tot('visits')} / ${tot('plan')}`} progress={(tot('visits') / Math.max(1, tot('plan'))) * 100} />
         <Kpi label="Заказов" value={tot('orders')} sub={`${money(tot('sum'))} сум`} />
         <Kpi label="Отказы" value={tot('rejects')} color="var(--danger)" />
-        <Kpi label="На одобрении" value={<Link to="/orders">{db.orders.filter((o) => o.status === 'На одобрении').length}</Link>} color="var(--warn)" />
+        <Kpi label="С замечаниями" value={<Link to="/orders">{db.orders.filter((o) => o.status === 'Новый' && o.violation).length}</Link>} color="var(--warn)" />
       </div>
       <div className="card">
         <DataTable
@@ -125,7 +125,7 @@ function DemoSupervisorDashboard() {
         <Kpi label="Визиты" value={`${tot('visits')} / ${tot('plan')}`} progress={(tot('visits') / Math.max(1, tot('plan'))) * 100} />
         <Kpi label="Заказов" value={tot('orders')} sub={`${money(tot('sum'))} сум`} />
         <Kpi label="Отказы" value={tot('rejects')} color="var(--danger)" />
-        <Kpi label="На одобрении" value={<Link to="/orders">{db.orders.filter((o) => o.status === 'На одобрении').length}</Link>} color="var(--warn)" />
+        <Kpi label="С замечаниями" value={<Link to="/orders">{db.orders.filter((o) => o.status === 'Новый' && o.violation).length}</Link>} color="var(--warn)" />
       </div>
       <div className="grid-2">
         <div className="card">
@@ -436,7 +436,7 @@ function TracksPage() {
 
 // ---------- Контроль доступа ----------
 const PERMS: { group: string; items: string[] }[] = [
-  { group: 'Заявки', items: ['Просмотр', 'Создание', 'Редактирование', 'Одобрение / отклонение', 'Смена статуса', 'Отмена отгруженных', 'Печать накладных'] },
+  { group: 'Заявки', items: ['Просмотр', 'Создание', 'Редактирование', 'Смена статуса', 'Отмена отгруженных', 'Печать накладных'] },
   { group: 'Клиенты', items: ['Просмотр', 'Создание', 'Редактирование', 'Подтверждение новых', 'Объединение', 'Изменение лимитов'] },
   { group: 'Склад', items: ['Просмотр остатков', 'Поступления', 'Подтверждение поступлений', 'Перемещения', 'Корректировки', 'Списания', 'Видеть себестоимость'] },
   { group: 'Касса', items: ['Оплаты клиентов', 'Подтверждение оплат', 'Расходы', 'Поставщики', 'Кассы', 'P&L и баланс'] },

@@ -246,7 +246,7 @@ export const warehousePages: Record<string, () => ReactNode> = {
     <ListPage
       def={{
         title: "Остатки",
-        sub: "Доступно = фактический остаток − резерв по заказам «Новый» и «На одобрении»",
+        sub: "Доступно = фактический остаток − резерв по заказам «Новый»",
         collection: "stock",
         columns: stockCols,
         filters: stockFilters,

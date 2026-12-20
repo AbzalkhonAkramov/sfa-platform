@@ -117,11 +117,11 @@ async def test_mobile_new_client(client, admin):
     assert r2.json()["code"] == c["code"]  # не дубль
     # закреплён за агентом и приходит в pull
     assert cid in [x["id"] for x in (await client.get("/api/sync/pull", headers=h)).json()["clients"]]
-    # заказ на неподтверждённого клиента уходит на одобрение
+    # заказ на неподтверждённого клиента сразу в работе, с замечанием
     o = await client.post(
         "/api/orders", headers=h, json={"client_id": cid, "lines": [{"product_id": w["p"]["id"], "qty": "1"}]}
     )
-    assert o.json()["status"] == "pending_approval"
+    assert o.json()["status"] == "new" and "Клиент не подтверждён" in o.json()["violations"]
     # чужой id
     assert (await client.post("/api/sync/clients", headers=admin, json=body)).status_code in (403, 409)
     # можно отключить в настройках приложения

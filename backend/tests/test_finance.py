@@ -83,7 +83,7 @@ async def test_order_cancel_partial_return_and_credit_limit(client, admin):
     await act(client, admin, o, "partial_return", lines=[{"line_id": line["id"], "qty": "1"}])
     assert await bal(client, admin, w["c"]["id"]) == -2000
     o2 = await order(client, admin, w, qty="3")  # долг 2000 + 3000 > лимита 4000
-    assert o2["status"] == "pending_approval" and "Превышен лимит долга" in o2["violations"]
+    assert o2["status"] == "new" and "Превышен лимит долга" in o2["violations"]
     await act(client, admin, o, "cancel")
     assert await bal(client, admin, w["c"]["id"]) == 0
     sr = await act(

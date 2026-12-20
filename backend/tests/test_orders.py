@@ -97,7 +97,7 @@ async def test_create_defaults_reserve_ship_deliver(client, admin):
     await act(client, admin, o, "ship", status=409)
 
 
-async def test_violations_and_approval(client, admin):
+async def test_violations_do_not_stop_order(client, admin):
     w = await world(client, admin, stock_qty=2, client_status="pending")
     body_lines = [{"product_id": w["p"]["id"], "qty": "3", "price": "900"}]
     o = (
@@ -107,20 +107,18 @@ async def test_violations_and_approval(client, admin):
             json={"client_id": w["c"]["id"], "agent_id": w["ag"]["id"], "lines": body_lines},
         )
     ).json()
-    assert o["status"] == "pending_approval"
+    assert o["status"] == "new"  # одобрения нет, замечания остаются в заказе
     assert o["violations"] == [
         "Клиент не подтверждён",
         "Недостаточно остатка: Гель (доступно 2)",
         "Цена ниже прайса: Гель",
     ]
-    await act(client, admin, o, "ship", status=409)
+    await act(client, admin, o, "approve", status=409)
     o2 = await order(client, admin, w, qty="1")
-    assert o2["status"] == "pending_approval"
-    o2 = await act(client, admin, o2, "reject", comment="нет")
-    assert o2["status"] == "rejected" and o2["cancelled_at"]
-    o = await act(client, admin, o, "approve")
-    assert o["status"] == "new" and o["violations"] == []
-    # одобрен, но товара всё ещё 2 — отгрузка не пройдёт
+    assert o2["status"] == "new"
+    o2 = await act(client, admin, o2, "cancel")
+    assert o2["status"] == "cancelled" and o2["cancelled_at"]
+    # товара всё ещё 2 — отгрузка не пройдёт
     r = await client.post(f"/api/orders/{o['id']}/actions/ship", headers=admin, json={})
     assert r.status_code == 409 and r.json()["detail"]["code"] == "insufficient_stock"
     assert await stock(client, admin, w) == (2, 3)
@@ -172,13 +170,13 @@ async def test_edit_quick_patch_bulk_and_trip(client, admin):
     o2 = await order(client, admin, w, qty="1")
     assert o2["status"] == "new"
     o3 = await order(client, admin, w, qty="1")
-    assert o3["status"] == "pending_approval"  # 4 + 1 уже в резерве из 5
+    assert o3["status"] == "new" and o3["violations"]  # 4 + 1 уже в резерве из 5
     res = (
         await client.post(
             "/api/orders/bulk", headers=admin, json={"ids": [o["id"], o2["id"], o3["id"]], "action": "ship"}
         )
     ).json()
-    assert [x["ok"] for x in res] == [True, True, False] and "На одобрении" in res[2]["error"]
+    assert [x["ok"] for x in res] == [True, True, False] and "Недостаточно товара" in res[2]["error"]
     res = (
         await client.post(
             "/api/orders/bulk",

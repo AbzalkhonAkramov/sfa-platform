@@ -20,7 +20,6 @@ from app.modules.sales import service as svc
 from app.modules.sales.models import SalesOrder, SalesOrderLine, SalesOrderStatusLog, Trip
 from app.modules.system.audit import audit
 from app.modules.system.periods import ensure_open
-from app.modules.telegram import notify
 
 router = APIRouter(tags=["orders"])
 Kind = Literal["sale", "shelf_return", "exchange"]
@@ -379,7 +378,7 @@ async def _fill(
 async def _apply_rules(session: AsyncSession, order: SalesOrder, lines: list[SalesOrderLine], client) -> None:
     svc.totals(order, lines)
     order.violations = await svc.check_rules(session, order, lines, client)
-    order.status = "pending_approval" if order.violations else "new"
+    order.status = "new"  # одобрения нет: замечания только показываются, заказ сразу в работе
 
 
 # ---------- заказы ----------
@@ -481,7 +480,6 @@ async def create_order(body: OrderIn, request: Request, session: Session, user: 
         after=_snap(order, lines),
         ip=client_ip(request),
     )
-    await notify.order_pending(session, order)
     await session.commit()
     await session.refresh(order)
     return (await _out(session, [order], user, with_lines=True, with_log=True))[0]
@@ -525,8 +523,6 @@ async def update_order(order_id: uuid.UUID, body: OrderIn, request: Request, ses
         after=_snap(order, lines),
         ip=client_ip(request),
     )
-    if frm != "pending_approval":  # повторно на одобрение — уведомляем снова
-        await notify.order_pending(session, order)
     await session.commit()
     await session.refresh(order)
     return (await _out(session, [order], user, with_lines=True, with_log=True))[0]

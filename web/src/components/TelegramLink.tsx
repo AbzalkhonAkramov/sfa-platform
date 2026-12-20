@@ -54,7 +54,7 @@ export function TelegramLinkModal({ partyType, partyId, name, onClose }: { party
       <div className="small muted">
         {partyType === 'client'
           ? 'Клиент сможет смотреть баланс, получать акт сверки и подтверждать оплаты, принятые агентами.'
-          : 'Сотрудник будет получать заказы на одобрение (если есть право одобрять) и уведомления о спорных оплатах.'}
+          : 'Сотрудник будет получать уведомления о спорных оплатах.'}
       </div>
       <strong>Подключённые чаты</strong>
       {b.error && <div className="alert warn">{errorText(b.error)}</div>}

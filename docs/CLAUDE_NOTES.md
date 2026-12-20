@@ -49,7 +49,7 @@
 
 ## Решения раунд 2 (13.12.2026)
 - Склад списывается и долг растёт при «Отгружен».
-- Заказ уходит на одобрение менеджеру ТОЛЬКО при нарушении правил (статус «На одобрении»), иначе сразу «Новый».
+- Одобрения заказов НЕТ (решение пользователя 20.12.2026): заказ всегда сразу «Новый», нарушения правил — только замечания (`violations`). Статус `pending_approval` и действия approve/reject оставлены в API для старых заказов.
 - Валюта только UZS (USD отменён пользователем явно — не добавлять).
 - Оплаты: наличные агенту/экспедитору (подтверждение кассиром), перечисление, консигнация/отсрочка.
 - Мобильное приложение только у агента (включая van-selling и аудит полки). Экспедитор/мерчендайзер — через веб.
@@ -127,7 +127,7 @@
 - API: `/api/orders` (GET фильтры status/kind/agent_id/ids/trip_id/q/with_lines; POST; PUT только pending_approval/new; PATCH быстрые поля),
   `/api/orders/{id}/actions/{approve|reject|ship|deliver|cancel|return|reopen|partial_return}`, `/api/orders/bulk` (каждый заказ — своя транзакция),
   `/api/trips` (+ PATCH, PUT `/trips/{id}/orders` — только отгруженные, порядок = порядок доставки). Номера ORD-000001 / TR-00001 (sales.order_seq / trip_seq).
-- Нарушения → «На одобрении»: клиент не подтверждён, нет остатка (available = on_hand − reserved), лимит долга (`svc.client_debt` = 0 до этапа 5!), цена ниже прайса.
+- Замечания (не останавливают заказ): клиент не подтверждён, нет остатка (available = on_hand − reserved), лимит долга (`svc.client_debt` = 0 до этапа 5!), цена ниже прайса.
 - Резерв: sale/exchange в pending/new. Ship: FIFO consume doc_type="order"; exchange — приход на склад брака; shelf_return — приход по средней себестоимости.
   Cancel/return после отгрузки и reopen из shipped = `stock.reverse` (движения помечаются `reversed_at`, повторное сторно их не трогает).
 - `stock_lot.doc_id` больше без FK (партия может прийти из заказа), есть `doc_type`.
@@ -204,7 +204,7 @@
 
 ## Этап 11 — новые клиенты из приложения
 - `POST /sync/clients` (sync/router.py): id с устройства, идемпотентно (чужой id → 409); статус всегда pending; закрепление slot 1 за агентом с днями; код через `crm.router.client_before`. Конфиг client: can_create, require_location, require_phone (+ подписи в web/api/mobile.ts).
-- Заказ на pending-клиента → «На одобрении» (правило «Клиент не подтверждён»).
+- Заказ на pending-клиента → «Новый» с замечанием «Клиент не подтверждён».
 - Mobile: Drift schemaVersion 3 — clients.syncState (outbox|failed|null) и syncError. Outbox kind `client` идёт раньше своих заказов/фото (по createdAt). applySnapshot не удаляет клиентов из очереди и не перезаписывает их. `features/clients/new_client_page.dart`: GPS, дни, фото фасада, проверка дублей по телефону (последние 7 цифр)/названию.
 - Web: ClientOut.created_at; «Неподтверждённые клиенты»: «Подтвердить» и «Отклонить (деактивировать)» (клиенты не удаляются).
 

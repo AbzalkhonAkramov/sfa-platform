@@ -21,7 +21,7 @@ export const SIDEBAR: NavSection[] = [
     title: 'Заявки',
     icon: 'ShoppingCart',
     items: [
-      { title: 'Заявки', path: '/orders', badge: () => db.orders.filter((o) => o.status === 'На одобрении').length },
+      { title: 'Заявки', path: '/orders' },
       { title: 'Создать заказ', path: '/orders/new' },
       { title: 'Создать возврат с полки', path: '/orders/new/return' },
       { title: 'Создать обмен', path: '/orders/new/exchange' },
