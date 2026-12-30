@@ -303,3 +303,24 @@ async def test_invoices_uz_and_load_sheet(client, admin):
 
     r = await client.post("/api/orders/load-sheets.xlsx", headers=admin, json={"ids": ids, "lang": "uz"})
     assert load_workbook(io.BytesIO(r.content)).active["A1"].value == "Yuklash varaqasi"
+
+
+async def test_agent_orders_report(client, admin):
+    w = await world(client, admin, stock_qty=50)
+    o1 = await order(client, admin, w, qty="2")
+    o2 = await order(client, admin, w, qty="3")
+    await order(client, admin, w, qty="1")  # «Новый» — в отчёт по отгруженным не попадает
+    await act(client, admin, o1, "ship")
+    await act(client, admin, o2, "ship")
+    await act(client, admin, o2, "deliver")
+    r = await client.get("/api/reports/agent-orders", headers=admin)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    assert Decimal(str(d["total"]["sum"])) == 5000 and d["total"]["orders"] == 2 and d["total"]["akb"] == 1
+    assert Decimal(str(d["shipped"]["sum"])) == 2000 and Decimal(str(d["delivered"]["qty"])) == 3
+    (a,) = d["agents"]
+    assert a["agent_id"] == w["ag"]["id"] and Decimal(str(a["delivered"]["sum"])) == 3000
+    (c,) = d["categories"]
+    assert c["category_id"] == w["p"]["category_id"] and Decimal(str(c["m"]["sum"])) == 5000
+    r = await client.get("/api/reports/agent-orders", headers=admin, params={"status": ["new"], "basis": "ordered"})
+    assert Decimal(str(r.json()["total"]["sum"])) == 1000

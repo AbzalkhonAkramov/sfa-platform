@@ -19,6 +19,7 @@ from app.core.errors import bad_request, forbidden, not_found
 from app.core.schemas import ReqStr
 from app.modules.catalog.models import Product
 from app.modules.crm.models import Client
+from app.modules.finance.models import Payment
 from app.modules.identity.service import effective_permissions
 from app.modules.org.models import Employee
 from app.modules.sales.models import SalesOrder, SalesOrderLine
@@ -361,3 +362,165 @@ async def delete_template(tid: uuid.UUID, request: Request, session: Session, us
     )
     await session.delete(t)
     await session.commit()
+
+
+# ---------- «Заказы по агентам»: карточки, агенты × статус, агенты × категория товара ----------
+class Measures(BaseModel):
+    sum: Decimal = Decimal(0)
+    qty: Decimal = Decimal(0)
+    volume: Decimal = Decimal(0)
+    weight: Decimal = Decimal(0)
+    akb: int = 0
+    orders: int = 0
+
+
+class AgentRow(BaseModel):
+    agent_id: uuid.UUID | None
+    total: Measures
+    shipped: Measures
+    delivered: Measures
+    paid: Decimal = Decimal(0)
+    unconfirmed: Decimal = Decimal(0)
+
+
+class AgentCategoryRow(BaseModel):
+    agent_id: uuid.UUID | None
+    category_id: uuid.UUID | None
+    m: Measures
+
+
+class AgentOrdersOut(BaseModel):
+    total: Measures
+    shipped: Measures
+    delivered: Measures
+    paid: Decimal
+    unconfirmed: Decimal
+    agents: list[AgentRow]
+    categories: list[AgentCategoryRow]
+
+
+@router.get("/agent-orders", response_model=AgentOrdersOut)
+async def agent_orders(
+    session: Session,
+    user: CurrentUser,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    basis: Literal["ordered", "shipped"] = "shipped",
+    status: list[str] = Query(default=list(SOLD)),
+    category_id: list[uuid.UUID] = Query(default=[]),
+    product_id: list[uuid.UUID] = Query(default=[]),
+    price_type_id: list[uuid.UUID] = Query(default=[]),
+    agent_id: list[uuid.UUID] = Query(default=[]),
+    territory_id: list[uuid.UUID] = Query(default=[]),
+    client_category_id: list[uuid.UUID] = Query(default=[]),
+    payment_method_id: list[uuid.UUID] = Query(default=[]),
+    product_group_id: list[uuid.UUID] = Query(default=[]),
+):
+    """Продажи агентов за период: всего / отгружено / доставлено, в разрезе категорий; оплаты агентов.
+
+    Возврат с полки уменьшает продажи, обмен денег не даёт (как в /reports/sales). Бонусы в количество не входят."""
+    await check_perm(session, user, "reports.sales")
+    sign = case((O.kind == "shelf_return", -1), else_=1)
+    net = sign * case((L.is_bonus, 0), else_=L.qty - L.returned_qty)
+    money = case((O.kind == "exchange", 0), else_=sign) * L.sum
+    measures = (
+        func.sum(money).label("sum"),
+        func.sum(net).label("qty"),
+        func.sum(net * func.coalesce(P.volume, 0)).label("volume"),
+        func.sum(net * func.coalesce(P.weight_kg, 0)).label("weight"),
+        func.count(distinct(O.client_id)).label("akb"),
+        func.count(distinct(O.id)).label("orders"),
+    )
+    at = _basis(basis)
+    start, end = _period(date_from, date_to)
+
+    def base(*cols):
+        q = (
+            select(*cols, *measures)
+            .select_from(L)
+            .join(O, O.id == L.order_id)
+            .join(P, P.id == L.product_id)
+            .join(C, C.id == O.client_id)
+            .where(O.kind.in_(("sale", "shelf_return", "exchange")))
+        )
+        if start:
+            q = q.where(at >= start)
+        if end:
+            q = q.where(at <= end)
+        if status:
+            q = q.where(O.status.in_(status))
+        for col, vals in (
+            (P.category_id, category_id),
+            (L.product_id, product_id),
+            (O.price_type_id, price_type_id),
+            (O.agent_id, agent_id),
+            (C.territory_id, territory_id),
+            (C.category_id, client_category_id),
+            (O.payment_method_id, payment_method_id),
+            (P.group_id, product_group_id),
+        ):
+            if vals:
+                q = q.where(col.in_(vals))
+        return q.group_by(*cols) if cols else q
+
+    def meas(m) -> Measures:
+        return Measures(
+            sum=m["sum"] or 0,
+            qty=m["qty"] or 0,
+            volume=Decimal(m["volume"] or 0).quantize(Decimal("0.001")),
+            weight=Decimal(m["weight"] or 0).quantize(Decimal("0.001")),
+            akb=m["akb"] or 0,
+            orders=m["orders"] or 0,
+        )
+
+    tot: dict[str | None, Measures] = {}
+    for r in (await session.execute(base(O.status.label("st")))).all():
+        tot[r._mapping["st"]] = meas(r._mapping)
+    all_m = meas((await session.execute(base())).one()._mapping)
+    agents: dict[uuid.UUID | None, AgentRow] = {}
+
+    def agent(aid) -> AgentRow:
+        return agents.setdefault(
+            aid, AgentRow(agent_id=aid, total=Measures(), shipped=Measures(), delivered=Measures())
+        )
+
+    for r in (await session.execute(base(O.agent_id.label("a")))).all():
+        agent(r._mapping["a"]).total = meas(r._mapping)
+    for r in (await session.execute(base(O.agent_id.label("a"), O.status.label("st")))).all():
+        st = r._mapping["st"]
+        if st in ("shipped", "delivered"):
+            setattr(agent(r._mapping["a"]), st, meas(r._mapping))
+    cats = [
+        AgentCategoryRow(agent_id=r._mapping["a"], category_id=r._mapping["c"], m=meas(r._mapping))
+        for r in (await session.execute(base(O.agent_id.label("a"), P.category_id.label("c")))).all()
+    ]
+    # оплаты агентов за тот же период (по дате оплаты); возврат денег клиенту уменьшает сумму
+    pay_sign = case((Payment.kind == "refund", -1), else_=1)
+    pq = select(
+        Payment.agent_id,
+        func.sum(case((Payment.status == "confirmed", pay_sign * Payment.amount), else_=0)),
+        func.sum(case((Payment.status == "unconfirmed", pay_sign * Payment.amount), else_=0)),
+    ).where(Payment.status.in_(("confirmed", "unconfirmed")))
+    if start:
+        pq = pq.where(Payment.paid_at >= start)
+    if end:
+        pq = pq.where(Payment.paid_at <= end)
+    if agent_id:
+        pq = pq.where(Payment.agent_id.in_(agent_id))
+    if payment_method_id:
+        pq = pq.where(Payment.payment_method_id.in_(payment_method_id))
+    paid = unconf = Decimal(0)
+    for aid, ok, wait in (await session.execute(pq.group_by(Payment.agent_id))).all():
+        if aid in agents:
+            agents[aid].paid, agents[aid].unconfirmed = ok or 0, wait or 0
+        paid += ok or 0
+        unconf += wait or 0
+    return AgentOrdersOut(
+        total=all_m,
+        shipped=tot.get("shipped", Measures()),
+        delivered=tot.get("delivered", Measures()),
+        paid=paid,
+        unconfirmed=unconf,
+        agents=sorted(agents.values(), key=lambda a: -a.total.sum),
+        categories=cats,
+    )
