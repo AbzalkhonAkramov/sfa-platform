@@ -18,7 +18,7 @@ import { downloadTemplate } from '@/lib/files';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isServerMode } from '@/api/auth';
 import { errorText } from '@/api/http';
-import { actionFor, ordersApi, printOrderIds } from '@/api/orders';
+import { actionFor, invoicesXlsx, ordersApi, printOrderIds } from '@/api/orders';
 
 
 // ---------- служебные действия по заказам ----------
@@ -274,6 +274,7 @@ const ordersDef: ListDef = {
       label: 'Накладные',
       items: [
         { label: 'Накладные', onClick: (rows, sel) => printOrders('invoice', rows, sel) },
+        { label: 'Накладные (Excel)', onClick: (rows, sel) => invoicesXlsx(pickOrders(rows, sel).map((r) => r.id)) },
         { label: 'Загрузочный лист склада', onClick: (rows, sel) => printOrders('load-sheet', rows, sel) },
         { label: 'Лист экспедитора', onClick: (rows, sel) => printOrders('expeditor-sheet', rows, sel) },
         { label: 'Реестр', onClick: (rows, sel) => printOrders('registry', rows, sel) },
@@ -283,6 +284,11 @@ const ordersDef: ListDef = {
       ],
     },
   ],
+  selectionSummary: (rs) => (
+    <>
+      на сумму <b>{money(rs.reduce((a, r) => a + (Number(r.total) || 0), 0))} сум</b>
+    </>
+  ),
   bulk: [
     { label: 'Статус: Отгружен', patch: { status: 'Отгружен' }, confirm: 'Отгрузить выбранные заказы? Товар спишется со склада по FIFO, долг клиента вырастет.', onRun: (ids) => logMany(ids, 'Отгружен') },
     { label: 'Статус: Доставлен', patch: { status: 'Доставлен' }, onRun: (ids) => logMany(ids, 'Доставлен') },
@@ -579,6 +585,7 @@ export function OrderViewPage() {
             icon={<Printer size={16} />}
             items={[
               { label: 'Накладная', onClick: () => printOrderIds('invoice', [o.id]) },
+              { label: 'Накладная (Excel)', onClick: () => invoicesXlsx([o.id]) },
               { label: 'Загрузочный лист', onClick: () => printOrderIds('load-sheet', [o.id]) },
               { label: 'Лист экспедитора', onClick: () => printOrderIds('expeditor-sheet', [o.id]) },
             ]}

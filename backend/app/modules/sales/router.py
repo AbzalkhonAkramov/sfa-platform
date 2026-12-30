@@ -2,8 +2,9 @@ import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,14 +13,17 @@ from app.core.crud import check_perm
 from app.core.deps import CurrentUser, Session, client_ip
 from app.core.errors import AppError, bad_request, not_found
 from app.core.schemas import Str
+from app.modules.catalog.models import Product
 from app.modules.crm.models import Client
 from app.modules.finance import ledger
 from app.modules.identity.models import User
 from app.modules.org.models import Employee
+from app.modules.ref.models import MODELS as REF
+from app.modules.sales import invoice_xlsx
 from app.modules.sales import service as svc
 from app.modules.sales.models import SalesOrder, SalesOrderLine, SalesOrderStatusLog, Trip
 from app.modules.system.audit import audit
-from app.modules.system.periods import ensure_open
+from app.modules.system.periods import ensure_open, local_day
 
 router = APIRouter(tags=["orders"])
 Kind = Literal["sale", "shelf_return", "exchange"]
@@ -601,6 +605,78 @@ class BulkResult(BaseModel):
     id: uuid.UUID
     ok: bool
     error: str | None = None
+
+
+class InvoicesIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+
+
+@router.post("/orders/invoices.xlsx")
+async def invoices_xlsx(body: InvoicesIn, session: Session, user: CurrentUser):
+    """Накладные выбранных заказов одним файлом Excel (порядок — как в запросе)."""
+    await check_perm(session, user, "orders.view")
+    q = await _scope(session, user, select(SalesOrder).where(SalesOrder.id.in_(body.ids)))
+    orders = {o.id: o for o in (await session.scalars(q)).all()}
+    if not orders:
+        raise not_found("Заказ")
+    lines = (
+        await session.execute(
+            select(SalesOrderLine, Product.name)
+            .join(Product, Product.id == SalesOrderLine.product_id)
+            .where(SalesOrderLine.order_id.in_(orders))
+            .order_by(SalesOrderLine.line_no)
+        )
+    ).all()
+    clients = {
+        c.id: c
+        for c in (
+            await session.scalars(select(Client).where(Client.id.in_({o.client_id for o in orders.values()})))
+        ).all()
+    }
+    emp_ids = {x for o in orders.values() for x in (o.agent_id, o.expeditor_id) if x}
+    emps = (
+        {e.id: e for e in (await session.scalars(select(Employee).where(Employee.id.in_(emp_ids)))).all()}
+        if emp_ids
+        else {}
+    )
+    terr = REF["territory"]
+    t_ids = {c.territory_id for c in clients.values() if c.territory_id}
+    terrs = dict((await session.execute(select(terr.id, terr.name).where(terr.id.in_(t_ids)))).all()) if t_ids else {}
+    by_order: dict[uuid.UUID, list] = {}
+    for ln, name in lines:
+        by_order.setdefault(ln.order_id, []).append(invoice_xlsx.InvoiceLine(name, ln.qty, ln.price, ln.sum))
+
+    def person(eid):
+        e = emps.get(eid)
+        return f"{e.full_name} ({e.phone})" if e and e.phone else (e.full_name if e else "")
+
+    docs = []
+    for oid in body.ids:
+        if (o := orders.get(oid)) is None:
+            continue
+        c = clients.get(o.client_id)
+        name = c.name if c else ""
+        if c and c.legal_name:
+            name += f" ({c.legal_name})"
+        addr = ", ".join(x for x in (terrs.get(c.territory_id) if c else None, c.address if c else None) if x)
+        docs.append(
+            invoice_xlsx.Invoice(
+                number=o.number,
+                date=f"{local_day(o.ordered_at):%d.%m.%Y}",
+                client=name,
+                address=addr,
+                phone=(c.phone or "") if c else "",
+                agent=person(o.agent_id),
+                expeditor=person(o.expeditor_id),
+                lines=by_order.get(oid, []),
+            )
+        )
+    fname = f"Накладные ({date.today():%d-%m-%Y}).xlsx"
+    return Response(
+        invoice_xlsx.build(docs),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename=invoices.xlsx; filename*=UTF-8''{quote(fname)}"},
+    )
 
 
 @router.post("/orders/bulk", response_model=list[BulkResult])

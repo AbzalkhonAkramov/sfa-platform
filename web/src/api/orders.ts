@@ -2,7 +2,7 @@
 // чтобы синхронные части интерфейса (печать, карта, рейсы) работали без изменений.
 import { db, type Row } from '@/mocks/db';
 import { openPrint, type PrintKind } from '@/lib/print';
-import { ApiError, http } from './http';
+import { ApiError, downloadFile, errorText, http } from './http';
 import { isServerMode } from './auth';
 import { paymentsApi } from './finance';
 import type { Adapter } from './remoteRef';
@@ -72,6 +72,7 @@ export function orderRow(o: any): Row {
     visitDays: c?.day ?? '',
     location: c?.lat != null ? `${Number(c.lat).toFixed(5)}, ${Number(c.lng).toFixed(5)}` : '',
     agent: agent?.name ?? '',
+    agentPhone: agent?.phone ?? '',
     agentId: o.agent_id,
     supervisor: agent?.supervisor ?? '',
     expeditor: nameOf('expeditors', o.expeditor_id),
@@ -226,6 +227,13 @@ export async function printOrdersServer(kind: PrintKind, ids: string[], extra: R
 export function printOrderIds(kind: PrintKind, ids: string[], extra: Record<string, any> = {}) {
   if (!isServerMode()) return openPrint(kind, ids, extra);
   printOrdersServer(kind, ids, extra).catch((e) => console.error(e));
+}
+
+/** Накладные выбранных заказов файлом Excel (как печатная форма: два экземпляра на листе). */
+export function invoicesXlsx(ids: string[]) {
+  if (!ids.length) return;
+  if (!isServerMode()) return openPrint('invoice', ids);
+  downloadFile('/orders/invoices.xlsx', { ids: ids.slice(0, 500) }, 'Накладные.xlsx').catch((e) => console.error('Накладные (Excel):', errorText(e)));
 }
 
 async function bulk(ids: string[], patch: Record<string, any>) {

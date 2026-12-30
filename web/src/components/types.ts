@@ -69,6 +69,8 @@ export type ListDef = {
   extraButtons?: { label: string; href?: string; onClick?: (rows: Row[], selected: string[]) => void; items?: { label: string; href?: string; onClick?: (rows: Row[], selected: string[]) => void }[] }[];
   importSpec?: import('@/pages/ListPage').ImportSpec;
   bulk?: BulkAction[];
+  /** Итог по отмеченным строкам — показывается рядом с «Выбрано: N» */
+  selectionSummary?: (rows: Row[]) => ReactNode;
   rowLink?: (row: Row) => string;
   /** после успешного создания (например, показать временный пароль) */
   afterCreate?: (row: Row) => void;

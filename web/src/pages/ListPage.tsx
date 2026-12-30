@@ -324,6 +324,7 @@ export function ListPage({ def }: { def: ListDef }) {
       {selected.length > 0 && def.bulk && (
         <div className="bulkbar">
           <strong>Выбрано: {selected.length}</strong>
+          {def.selectionSummary && <span>{def.selectionSummary(rows.filter((r) => selected.includes(r.id)))}</span>}
           {def.bulk.map((b) => (
             <button key={b.label} className="btn sm" onClick={() => runBulk(b)}>
               {b.label}
