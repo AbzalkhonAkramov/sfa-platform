@@ -19,7 +19,7 @@ from app.modules.finance import ledger
 from app.modules.identity.models import User
 from app.modules.org.models import Employee
 from app.modules.ref.models import MODELS as REF
-from app.modules.sales import invoice_xlsx
+from app.modules.sales import invoice_xlsx, load_sheet_xlsx
 from app.modules.sales import service as svc
 from app.modules.sales.models import SalesOrder, SalesOrderLine, SalesOrderStatusLog, Trip
 from app.modules.system.audit import audit
@@ -607,76 +607,172 @@ class BulkResult(BaseModel):
     error: str | None = None
 
 
-class InvoicesIn(BaseModel):
+class PrintFilesIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    lang: Literal["ru", "uz"] = "ru"
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx(content: bytes, name: str, ascii_name: str) -> Response:
+    fname = f"{name} ({date.today():%d-%m-%Y}).xlsx"
+    return Response(
+        content,
+        media_type=XLSX,
+        headers={"Content-Disposition": f"attachment; filename={ascii_name}.xlsx; filename*=UTF-8''{quote(fname)}"},
+    )
+
+
+class _PrintData:
+    """Заказы (в порядке запроса) со строками, клиентами, сотрудниками и справочниками — для печатных файлов."""
+
+    async def load(self, session: AsyncSession, user: User, ids: list[uuid.UUID]) -> "_PrintData":
+        await check_perm(session, user, "orders.view")
+        q = await _scope(session, user, select(SalesOrder).where(SalesOrder.id.in_(ids)))
+        by_id = {o.id: o for o in (await session.scalars(q)).all()}
+        if not by_id:
+            raise not_found("Заказ")
+        self.orders = [by_id[i] for i in dict.fromkeys(ids) if i in by_id]
+        rows = (
+            await session.execute(
+                select(SalesOrderLine, Product)
+                .join(Product, Product.id == SalesOrderLine.product_id)
+                .where(SalesOrderLine.order_id.in_(by_id))
+                .order_by(SalesOrderLine.line_no)
+            )
+        ).all()
+        self.lines: dict[uuid.UUID, list[tuple[SalesOrderLine, Product]]] = {}
+        for ln, p in rows:
+            self.lines.setdefault(ln.order_id, []).append((ln, p))
+        c_ids = {o.client_id for o in self.orders}
+        self.clients = {c.id: c for c in (await session.scalars(select(Client).where(Client.id.in_(c_ids)))).all()}
+        e_ids = {x for o in self.orders for x in (o.agent_id, o.expeditor_id) if x}
+        self.emps = (
+            {e.id: e for e in (await session.scalars(select(Employee).where(Employee.id.in_(e_ids)))).all()}
+            if e_ids
+            else {}
+        )
+        self.refs: dict[str, dict[uuid.UUID, str]] = {}
+        need = {
+            "territory": {c.territory_id for c in self.clients.values() if c.territory_id},
+            "product_category": {p.category_id for _, p in rows if p.category_id},
+            "price_type": {o.price_type_id for o in self.orders if o.price_type_id},
+        }
+        for kind, kids in need.items():
+            m = REF[kind]
+            self.refs[kind] = (
+                dict((await session.execute(select(m.id, m.name).where(m.id.in_(kids)))).all()) if kids else {}
+            )
+        return self
+
+    def ref(self, kind: str, rid) -> str:
+        return self.refs[kind].get(rid, "") if rid else ""
+
+    def emp(self, eid, phone: bool = True) -> str:
+        e = self.emps.get(eid)
+        if e is None:
+            return ""
+        return f"{e.full_name} ({e.phone})" if phone and e.phone else e.full_name
+
+    def client_name(self, cid, legal: bool = True) -> str:
+        c = self.clients.get(cid)
+        if c is None:
+            return ""
+        return f"{c.name} ({c.legal_name})" if legal and c.legal_name else c.name
+
+    def address(self, cid) -> str:
+        c = self.clients.get(cid)
+        if c is None:
+            return ""
+        return ", ".join(x for x in (self.ref("territory", c.territory_id), c.address) if x)
+
+
+def _pname(p: Product, lang: str) -> str:
+    return (p.name_uz or p.name) if lang == "uz" else p.name
 
 
 @router.post("/orders/invoices.xlsx")
-async def invoices_xlsx(body: InvoicesIn, session: Session, user: CurrentUser):
-    """Накладные выбранных заказов одним файлом Excel (порядок — как в запросе)."""
-    await check_perm(session, user, "orders.view")
-    q = await _scope(session, user, select(SalesOrder).where(SalesOrder.id.in_(body.ids)))
-    orders = {o.id: o for o in (await session.scalars(q)).all()}
-    if not orders:
-        raise not_found("Заказ")
-    lines = (
-        await session.execute(
-            select(SalesOrderLine, Product.name)
-            .join(Product, Product.id == SalesOrderLine.product_id)
-            .where(SalesOrderLine.order_id.in_(orders))
-            .order_by(SalesOrderLine.line_no)
+async def invoices_xlsx(body: PrintFilesIn, session: Session, user: CurrentUser):
+    """Накладные выбранных заказов одним файлом Excel (порядок — как в запросе), ru или uz."""
+    d = await _PrintData().load(session, user, body.ids)
+    docs = [
+        invoice_xlsx.Invoice(
+            number=o.number,
+            date=f"{local_day(o.ordered_at):%d.%m.%Y}",
+            client=d.client_name(o.client_id),
+            address=d.address(o.client_id),
+            phone=(d.clients[o.client_id].phone or "") if o.client_id in d.clients else "",
+            agent=d.emp(o.agent_id),
+            expeditor=d.emp(o.expeditor_id),
+            lines=[
+                invoice_xlsx.InvoiceLine(_pname(p, body.lang), ln.qty, ln.price, ln.sum)
+                for ln, p in d.lines.get(o.id, [])
+            ],
         )
-    ).all()
-    clients = {
-        c.id: c
-        for c in (
-            await session.scalars(select(Client).where(Client.id.in_({o.client_id for o in orders.values()})))
-        ).all()
-    }
-    emp_ids = {x for o in orders.values() for x in (o.agent_id, o.expeditor_id) if x}
-    emps = (
-        {e.id: e for e in (await session.scalars(select(Employee).where(Employee.id.in_(emp_ids)))).all()}
-        if emp_ids
-        else {}
-    )
-    terr = REF["territory"]
-    t_ids = {c.territory_id for c in clients.values() if c.territory_id}
-    terrs = dict((await session.execute(select(terr.id, terr.name).where(terr.id.in_(t_ids)))).all()) if t_ids else {}
-    by_order: dict[uuid.UUID, list] = {}
-    for ln, name in lines:
-        by_order.setdefault(ln.order_id, []).append(invoice_xlsx.InvoiceLine(name, ln.qty, ln.price, ln.sum))
+        for o in d.orders
+    ]
+    name = "Yuk xatlari" if body.lang == "uz" else "Накладные"
+    return _xlsx(invoice_xlsx.build(docs, body.lang), name, "invoices")
 
-    def person(eid):
-        e = emps.get(eid)
-        return f"{e.full_name} ({e.phone})" if e and e.phone else (e.full_name if e else "")
 
-    docs = []
-    for oid in body.ids:
-        if (o := orders.get(oid)) is None:
-            continue
-        c = clients.get(o.client_id)
-        name = c.name if c else ""
-        if c and c.legal_name:
-            name += f" ({c.legal_name})"
-        addr = ", ".join(x for x in (terrs.get(c.territory_id) if c else None, c.address if c else None) if x)
-        docs.append(
-            invoice_xlsx.Invoice(
-                number=o.number,
-                date=f"{local_day(o.ordered_at):%d.%m.%Y}",
-                client=name,
-                address=addr,
-                phone=(c.phone or "") if c else "",
-                agent=person(o.agent_id),
-                expeditor=person(o.expeditor_id),
-                lines=by_order.get(oid, []),
+@router.post("/orders/load-sheets.xlsx")
+async def load_sheets_xlsx(body: PrintFilesIn, session: Session, user: CurrentUser):
+    """Загрузочный лист для водителя: по листу на агента, магазины — колонками.
+
+    Берутся продажи и обмены (возвраты с полки и отменённые/отклонённые заказы не грузятся)."""
+    d = await _PrintData().load(session, user, body.ids)
+    orders = [o for o in d.orders if o.kind != "shelf_return" and o.status not in ("cancelled", "rejected")]
+    by_agent: dict[uuid.UUID | None, list[SalesOrder]] = {}
+    for o in orders:
+        by_agent.setdefault(o.agent_id, []).append(o)
+    sheets = []
+    for aid, os_ in by_agent.items():
+        clients = list(dict.fromkeys(o.client_id for o in os_))
+        col = {cid: j for j, cid in enumerate(clients)}
+        sums = [Decimal(0)] * len(clients)
+        items: dict[tuple, load_sheet_xlsx.Item] = {}
+        for o in os_:
+            j = col[o.client_id]
+            for ln, p in d.lines.get(o.id, []):
+                if not ln.is_bonus:
+                    sums[j] += ln.sum
+                key = (p.id, ln.is_bonus, Decimal(0) if ln.is_bonus else ln.price)
+                it = items.get(key)
+                if it is None:
+                    it = items[key] = load_sheet_xlsx.Item(
+                        product_id=p.id,
+                        name=_pname(p, body.lang),
+                        category=d.ref("product_category", p.category_id),
+                        price=ln.price,
+                        per_box=(p.pcs_in_block or 1) * (p.blocks_in_box or 1),
+                        bonus=ln.is_bonus,
+                    )
+                it.qty[j] = it.qty.get(j, Decimal(0)) + ln.qty
+        terrs = list(
+            dict.fromkeys(
+                x for cid in clients if (c := d.clients.get(cid)) and (x := d.ref("territory", c.territory_id))
             )
         )
-    fname = f"Накладные ({date.today():%d-%m-%Y}).xlsx"
-    return Response(
-        invoice_xlsx.build(docs),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename=invoices.xlsx; filename*=UTF-8''{quote(fname)}"},
-    )
+        exps = list(dict.fromkeys(x for o in os_ if (x := d.emp(o.expeditor_id, phone=False))))
+        pts = list(dict.fromkeys(x for o in os_ if (x := d.ref("price_type", o.price_type_id))))
+        e = d.emps.get(aid)
+        days = sorted({local_day(o.ordered_at) for o in os_})
+        sheets.append(
+            load_sheet_xlsx.Sheet(
+                agent=e.full_name if e else "—",
+                agent_phone=(e.phone or "") if e else "",
+                date=", ".join(f"{x:%d.%m.%Y}" for x in days[:3]) + (" …" if len(days) > 3 else ""),
+                territory=", ".join(terrs),
+                expeditor=", ".join(exps),
+                price_type=", ".join(pts),
+                clients=[d.client_name(cid, legal=False) for cid in clients],
+                sums=sums,
+                items=list(items.values()),
+            )
+        )
+    name = "Yuklash varaqasi" if body.lang == "uz" else "Загрузочный лист"
+    return _xlsx(load_sheet_xlsx.build(sheets, body.lang), name, "load-sheets")
 
 
 @router.post("/orders/bulk", response_model=list[BulkResult])

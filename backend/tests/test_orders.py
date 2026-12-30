@@ -263,3 +263,43 @@ async def test_invoices_xlsx(client, admin):
     assert ws["B10"].value.startswith("Отпустил") and ws["D10"].value.startswith("Принял")
     assert ws["A11"].value.startswith(f"ЗАКАЗ №{o2['number']}")
     assert len(ws.row_breaks.brk) == 2
+
+
+async def test_invoices_uz_and_load_sheet(client, admin):
+    import io
+
+    from openpyxl import load_workbook
+
+    w = await world(client, admin, stock_qty=50)
+    c2 = (
+        await client.post(
+            "/api/clients",
+            headers=admin,
+            json={"name": "Магазин 2", "territory_id": w["c"]["territory_id"], "category_id": w["c"]["category_id"]},
+        )
+    ).json()
+    o1 = await order(client, admin, w, qty="2")
+    o2 = await order(client, admin, w, qty="3", client_id=c2["id"])
+    o3 = await order(client, admin, w, qty="1", line={"is_bonus": True})
+    ids = [o1["id"], o2["id"], o3["id"]]
+
+    r = await client.post("/api/orders/invoices.xlsx", headers=admin, json={"ids": ids[:1], "lang": "uz"})
+    ws = load_workbook(io.BytesIO(r.content)).active
+    assert ws["A1"].value.startswith(f"BUYURTMA №{o1['number']}")
+    assert ws["A2"].value.startswith("Mijoz: ") and ws["B7"].value == "Nomi"
+
+    r = await client.post("/api/orders/load-sheets.xlsx", headers=admin, json={"ids": ids})
+    assert r.status_code == 200, r.text
+    wb = load_workbook(io.BytesIO(r.content))
+    assert wb.sheetnames == ["Агент"]
+    ws = wb.active
+    assert ws["A1"].value == "Загрузочный лист" and ws["C3"].value == "Агент"
+    assert ws["F1"].value == "Клиент" and ws["G1"].value == "Магазин 2"
+    assert ws["B8"].value == "Кат" and ws["E8"].value == 5  # категория: 2 + 3
+    assert (ws["B9"].value, ws["E9"].value, ws["F9"].value, ws["G9"].value) == ("Гель", 5, 2, 3)
+    assert ws["B10"].value == "Бонусы" and (ws["B11"].value, ws["E11"].value, ws["F11"].value) == ("Гель", 1, 1)
+    assert ws["B12"].value == "Общее" and (ws["E12"].value, ws["F12"].value, ws["G12"].value) == (6, 3, 3)
+    assert ws["B13"].value == "Общая сумма" and (ws["F13"].value, ws["G13"].value) == (2000, 3000)
+
+    r = await client.post("/api/orders/load-sheets.xlsx", headers=admin, json={"ids": ids, "lang": "uz"})
+    assert load_workbook(io.BytesIO(r.content)).active["A1"].value == "Yuklash varaqasi"

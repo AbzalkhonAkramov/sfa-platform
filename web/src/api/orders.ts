@@ -229,11 +229,11 @@ export function printOrderIds(kind: PrintKind, ids: string[], extra: Record<stri
   printOrdersServer(kind, ids, extra).catch((e) => console.error(e));
 }
 
-/** Накладные выбранных заказов файлом Excel (как печатная форма: два экземпляра на листе). */
-export function invoicesXlsx(ids: string[]) {
+/** Файлы Excel по выбранным заказам: накладные (два экземпляра на листе) или загрузочный лист по агентам. */
+export function ordersXlsx(file: 'invoices' | 'load-sheets', ids: string[], lang: 'ru' | 'uz' = 'ru') {
   if (!ids.length) return;
-  if (!isServerMode()) return openPrint('invoice', ids);
-  downloadFile('/orders/invoices.xlsx', { ids: ids.slice(0, 500) }, 'Накладные.xlsx').catch((e) => console.error('Накладные (Excel):', errorText(e)));
+  if (!isServerMode()) return openPrint(file === 'invoices' ? 'invoice' : 'load-sheet', ids, { lang });
+  downloadFile(`/orders/${file}.xlsx`, { ids: ids.slice(0, 500), lang }, `${file}.xlsx`).catch((e) => console.error(`${file}.xlsx:`, errorText(e)));
 }
 
 async function bulk(ids: string[], patch: Record<string, any>) {
