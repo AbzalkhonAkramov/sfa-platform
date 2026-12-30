@@ -102,3 +102,24 @@ export async function http<T = any>(
 
 export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Неизвестная ошибка";
+
+/** Скачивание файла с сервера (xlsx и т.п.) с тем же входом, что у http(). */
+export async function downloadFile(path: string, json: unknown, fallbackName: string, retry = true): Promise<void> {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
+  const res = await fetch(`/api${path}`, { method: "POST", headers, credentials: "same-origin", body: JSON.stringify(json) });
+  if (res.status === 401 && retry) {
+    if (await refreshSession()) return downloadFile(path, json, fallbackName, false);
+    onSessionLost?.();
+  }
+  if (!res.ok) await parse(res);
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+  const name = m ? decodeURIComponent(m[1]) : fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

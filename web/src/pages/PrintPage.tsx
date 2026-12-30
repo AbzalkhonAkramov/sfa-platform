@@ -32,35 +32,50 @@ const Sign = ({ who }: { who: string[] }) => (
   </div>
 );
 
-function Invoice({ o }: { o: Row }) {
-  const lines = db.orderLines.filter((l) => l.orderId === o.id);
+// Накладная как в образце «Накладные 2.1.1»: два одинаковых экземпляра рядом, заказ — на своём листе
+function InvoiceCopy({ o, lines }: { o: Row; lines: Row[] }) {
   const c = db.clients.find((x) => x.id === o.clientId);
+  const legal = o.legalName || c?.legalName;
+  const address = [o.territory || c?.territory, o.address || c?.address].filter(Boolean).join(', ');
+  const agentPhone = o.agentPhone || db.agents?.find((a) => a.id === o.agentId)?.phone;
+  const qty = lines.reduce((s, l) => s + Number(l.qty || 0), 0);
+  const total = lines.reduce((s, l) => s + Number(l.sum || 0), 0);
   return (
-    <Sheet title={`Накладная № ${o.code}`} sub={`от ${date(o.shipDate || o.orderedAt)} · ${o.kind}`}>
-      <div className="sheet-kv">
-        <div>Покупатель: <b>{o.client}</b>{c?.legalName ? ` (${c.legalName})` : ''}</div>
-        <div>Адрес: {c?.address ?? '—'}</div>
-        <div>Агент: {o.agent} · Экспедитор: {o.expeditor || '—'}</div>
-        <div>Склад: {o.warehouse} · Оплата: {o.paymentMethod}</div>
+    <div className="inv-copy">
+      <div className="inv-kv">
+        <b>ЗАКАЗ №{o.code} от {date(o.orderedAt)}</b>
+        <div>Клиент: {o.client}{legal ? ` (${legal})` : ''}</div>
+        <div>Адрес: {address}</div>
+        <div>Тел: {o.clientPhone || c?.phone || ''}</div>
+        <div>Агент: {o.agent}{agentPhone ? ` (${agentPhone})` : ''}</div>
+        <div>Экспедитор: {o.expeditor || ''}</div>
       </div>
       <table>
         <thead>
-          <tr><th>№</th><th>Товар</th><th>Блоки</th><th>Шт</th><th>Цена</th><th>Скидка</th><th>Сумма</th></tr>
+          <tr><th>№</th><th>Наименование</th><th>Кол-во</th><th>Цена</th><th>Сумма</th></tr>
         </thead>
         <tbody>
           {lines.map((l, i) => (
-            <tr key={l.id}><td>{i + 1}</td><td>{l.product}</td><td className="r">{l.blocks}</td><td className="r">{l.qty}</td><td className="r">{money(l.price)}</td><td className="r">{l.discount ? `${l.discount}%` : ''}</td><td className="r">{money(l.sum)}</td></tr>
+            <tr key={l.id}><td>{i + 1}</td><td>{l.product}</td><td>{l.qty}</td><td>{money(l.price)}</td><td>{money(l.sum)}</td></tr>
           ))}
+          <tr className="inv-total"><td /><td>Итог</td><td className="r">{qty}</td><td /><td className="r">{money(total)} сум</td></tr>
         </tbody>
-        <tfoot>
-          <tr><td colSpan={3}>Итого</td><td className="r">{lines.reduce((s, l) => s + l.qty, 0)}</td><td colSpan={2} /><td className="r">{money(Math.abs(o.total))}</td></tr>
-        </tfoot>
       </table>
-      <div className="sheet-kv">
-        <div>Долг клиента до заказа: {money(-(c?.balance ?? 0))} сум</div>
+      <div className="inv-sign">
+        <span>Отпустил: ____________</span>
+        <span>Принял: ____________</span>
       </div>
-      <Sign who={['Отпустил', 'Получил']} />
-    </Sheet>
+    </div>
+  );
+}
+
+function Invoice({ o }: { o: Row }) {
+  const lines = db.orderLines.filter((l) => l.orderId === o.id);
+  return (
+    <section className="sheet inv-sheet">
+      <InvoiceCopy o={o} lines={lines} />
+      <InvoiceCopy o={o} lines={lines} />
+    </section>
   );
 }
 

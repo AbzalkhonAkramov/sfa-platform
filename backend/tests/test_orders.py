@@ -241,3 +241,25 @@ async def test_agent_sees_only_own_orders(client, admin):
     assert mine["agent_id"] == other["id"]  # чужой agent_id подменён на свой
     lst = (await client.get("/api/orders", headers=h)).json()
     assert [x["number"] for x in lst["items"]] == [mine["number"]] and lst["items"][0]["cost_total"] is None
+
+
+async def test_invoices_xlsx(client, admin):
+    import io
+
+    from openpyxl import load_workbook
+
+    w = await world(client, admin)
+    o1 = await order(client, admin, w, qty="2")
+    o2 = await order(client, admin, w, qty="1")
+    r = await client.post("/api/orders/invoices.xlsx", headers=admin, json={"ids": [o1["id"], o2["id"]]})
+    assert r.status_code == 200, r.text
+    ws = load_workbook(io.BytesIO(r.content)).active
+    assert ws["A1"].value == ws["G1"].value
+    assert ws["A1"].value.startswith(f"ЗАКАЗ №{o1['number']} от ")
+    assert ws["A2"].value.startswith("Клиент: ")
+    assert [ws.cell(7, c).value for c in range(1, 6)] == ["№", "Наименование", "Кол-во", "Цена", "Сумма"]
+    assert ws["B8"].value == "Гель" and ws["C8"].value == 2 and ws["I8"].value == 2
+    assert ws["B9"].value == "Итог" and ws["E9"].value.endswith(" сум")
+    assert ws["B10"].value.startswith("Отпустил") and ws["D10"].value.startswith("Принял")
+    assert ws["A11"].value.startswith(f"ЗАКАЗ №{o2['number']}")
+    assert len(ws.row_breaks.brk) == 2
