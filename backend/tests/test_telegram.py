@@ -162,8 +162,8 @@ async def test_client_link_payment_confirm_balance_act(client, admin, tg):
     assert (await client.get("/api/telegram/bindings", headers=admin, params={"party_type": "client"})).json() == []
 
 
-async def test_order_approval_from_telegram(client, admin, tg):
-    w = await world(client, admin, stock_qty=10, client_status="pending")  # неподтверждённый клиент → на одобрение
+async def test_orders_need_no_approval(client, admin, tg):
+    w = await world(client, admin, stock_qty=10, client_status="pending")
     boss = (await client.post("/api/employees", headers=admin, json={"kind": "supervisor", "full_name": "Шеф"})).json()
     await client.patch(f"/api/employees/{boss['id']}", headers=admin, json={"login": "boss1"})
     perms = (await client.get("/api/access/roles/supervisor/permissions", headers=admin)).json()["permissions"]
@@ -176,25 +176,13 @@ async def test_order_approval_from_telegram(client, admin, tg):
     assert "Шеф" in tg.sent(chat=BOSS_CHAT)[-1]["text"]
 
     body = {"client_id": w["c"]["id"], "agent_id": w["ag"]["id"], "lines": [{"product_id": w["p"]["id"], "qty": "1"}]}
-    o1 = (await client.post("/api/orders", headers=admin, json=body)).json()
-    o2 = (await client.post("/api/orders", headers=admin, json=body)).json()
-    assert o1["status"] == "pending_approval"
-    assert await flush() == 2
-    m = tg.sent(chat=BOSS_CHAT)[-1]
-    assert "Клиент не подтверждён" in m["text"] and f"ord:ok:{o2['id']}" in m["reply_markup"]
-
-    await feed(press(BOSS_CHAT, f"ord:ok:{o1['id']}"))
-    assert tg.sent("answerCallbackQuery")[-1]["text"] == "Одобрено"
-    assert (await client.get(f"/api/orders/{o1['id']}", headers=admin)).json()["status"] == "new"
-    await feed(press(BOSS_CHAT, f"ord:ok:{o1['id']}"))
+    o = (await client.post("/api/orders", headers=admin, json=body)).json()
+    assert o["status"] == "new" and o["violations"] == ["Клиент не подтверждён"]
+    assert await flush() == 0  # заказ сразу в работе, запросов на одобрение нет
+    # кнопка из старого сообщения ничего не меняет
+    await feed(press(BOSS_CHAT, f"ord:no:{o['id']}"))
     assert tg.sent("answerCallbackQuery")[-1]["text"] == "Заказ уже обработан"
-    await feed(press(STRANGER, f"ord:no:{o2['id']}"))
-    assert tg.sent("answerCallbackQuery")[-1]["text"] == "Нет права одобрять заказы"
-    await feed(press(BOSS_CHAT, f"ord:no:{o2['id']}"))
-    assert (await client.get(f"/api/orders/{o2['id']}", headers=admin)).json()["status"] == "rejected"
-
-    await feed(msg(BOSS_CHAT, "/pending"))
-    assert "нет" in tg.sent(chat=BOSS_CHAT)[-1]["text"]
+    assert (await client.get(f"/api/orders/{o['id']}", headers=admin)).json()["status"] == "new"
 
 
 async def test_blocked_chat_unbinds_and_failed_retry(client, admin, tg):

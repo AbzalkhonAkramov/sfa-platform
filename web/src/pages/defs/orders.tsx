@@ -42,8 +42,8 @@ async function export1c(orders: Row[]) {
   );
 }
 export const defaultLog = (o: Row) => [
-  { at: o.orderedAt, status: o.violation || o.status === 'На одобрении' ? 'На одобрении' : 'Новый', by: o.createdBy },
-  ...(!['Новый', 'На одобрении'].includes(o.status) ? [{ at: o.updatedAt ?? o.shipDate, status: o.status, by: 'Оператор' }] : []),
+  { at: o.orderedAt, status: 'Новый', by: o.createdBy },
+  ...(o.status !== 'Новый' ? [{ at: o.updatedAt ?? o.shipDate, status: o.status, by: 'Оператор' }] : []),
 ];
 export function logStatus(o: Row, status: string) {
   o.statusLog = [...(o.statusLog ?? defaultLog(o)), { at: new Date().toISOString(), status, by: 'Администратор' }];
@@ -72,7 +72,6 @@ function showOnMap(ids: string[]) {
 
 // Статус в строке — кнопка с меню действий, набор зависит от статуса (как в SalesDoctor).
 const ROW_ACTIONS: Record<string, string[]> = {
-  'На одобрении': ['Одобрить', 'Отклонить', '—', 'Редактировать', 'Быстрое редактирование'],
   Новый: ['Отгружен', '—', 'Редактировать', 'Быстрое редактирование', '—', 'Отменён'],
   Отгружен: ['Доставлен', 'Возврат', 'Частичный возврат', '—', 'Дата отгрузки', 'Редактировать', 'Быстрое редактирование', '—', 'Новый'],
   Доставлен: ['Возврат', 'Частичный возврат', '—', 'Открыть заказ'],
@@ -84,7 +83,6 @@ const CONFIRM: Record<string, string> = {
   Отгружен: 'Отгрузить заказ? Товар спишется со склада по FIFO, долг клиента вырастет.',
   Отменён: 'Отменить заказ?',
   Возврат: 'Оформить полный возврат? Товар вернётся на склад, долг клиента уменьшится.',
-  Отклонить: 'Отклонить заказ?',
 };
 function StatusCell({ order }: { order: Row }) {
   const nav = useNavigate();
@@ -93,11 +91,11 @@ function StatusCell({ order }: { order: Row }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [shipDate, setShipDate] = useState(false);
   const apply = (a: string) => {
-    const status = a === 'Одобрить' ? 'Новый' : a === 'Отклонить' ? 'Отклонён' : a;
+    const status = a;
     const real = db.orders.find((o) => o.id === order.id);
     if (real && !isServerMode()) logStatus(real, status);
     m.update
-      .mutateAsync({ id: order.id, patch: { status, ...(a === 'Одобрить' ? { violation: '' } : {}) } })
+      .mutateAsync({ id: order.id, patch: { status } })
       .then(() => toast(`${order.code}: ${status}`))
       .catch((e) => toast(errorText(e)));
   };
@@ -124,7 +122,7 @@ function StatusCell({ order }: { order: Row }) {
         }
         items={actions.map((a) => (a === '—' ? { label: '', sep: true } : { label: a, onClick: () => run(a) }))}
       />
-      {order.violation && <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }}>{order.violation}</div>}
+      {order.status === 'Новый' && order.violation && <div className="small" style={{ color: 'var(--warn)', marginTop: 4 }}>{order.violation}</div>}
       {order.subStatus && <div className="small muted" style={{ marginTop: 4 }}>{order.subStatus}</div>}
       {confirm && (
         <Modal
@@ -261,7 +259,7 @@ const ordersDef: ListDef = {
     { key: 'tag', label: 'Тег заказа' },
   ],
   kpis: (rows) =>
-    ['На одобрении', 'Новый', 'Отгружен', 'Доставлен'].map((s) => ({
+    ['Новый', 'Отгружен', 'Доставлен'].map((s) => ({
       label: s,
       value: rows.filter((r) => r.status === s).length,
       sub: `${money(rows.filter((r) => r.status === s).reduce((a, r) => a + r.total, 0))} сум`,
@@ -286,8 +284,6 @@ const ordersDef: ListDef = {
     },
   ],
   bulk: [
-    { label: 'Одобрить', patch: { status: 'Новый', violation: '' }, confirm: 'Одобрить выбранные заказы на одобрении?', onRun: (ids) => logMany(ids, 'Новый') },
-    { label: 'Отклонить', patch: { status: 'Отклонён' }, confirm: 'Отклонить выбранные заказы?', onRun: (ids) => logMany(ids, 'Отклонён') },
     { label: 'Статус: Отгружен', patch: { status: 'Отгружен' }, confirm: 'Отгрузить выбранные заказы? Товар спишется со склада по FIFO, долг клиента вырастет.', onRun: (ids) => logMany(ids, 'Отгружен') },
     { label: 'Статус: Доставлен', patch: { status: 'Доставлен' }, onRun: (ids) => logMany(ids, 'Доставлен') },
     { label: 'Отменить', patch: { status: 'Отменён' }, confirm: 'Отменить выбранные заказы? Отгруженный товар вернётся на склад.', onRun: (ids) => logMany(ids, 'Отменён') },
@@ -370,7 +366,7 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
   const qc = useQueryClient();
   if (loaded.loading) return <div className="empty">Загрузка…</div>;
   if (editId && !source) return <div className="empty">{loaded.error ? errorText(loaded.error) : 'Заказ не найден'}</div>;
-  if (editId && source && !['Новый', 'На одобрении'].includes(source.status)) return <div className="empty">Заказ в статусе «{source.status}» редактировать нельзя — сначала верните его в «Новый».</div>;
+  if (editId && source && source.status !== 'Новый') return <div className="empty">Заказ в статусе «{source.status}» редактировать нельзя — сначала верните его в «Новый».</div>;
   if (!client) return <ClientPicker onPick={setClient} />;
   const agent = db.agents.find((a) => a.name === client.agent);
   const title = editId ? `Редактирование ${source!.code}` : source ? `Копия ${source.code}` : kind === 'Продажа' ? 'Новый заказ' : kind === 'Обмен' ? 'Новый обмен' : 'Возврат с полки';
@@ -424,7 +420,7 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
                 <div className={violation ? 'danger' : ''}>{money(after)}</div>
               </div>
             </div>
-            {violation && <div className="alert warn">Долг превысит лимит — заказ получит статус «На одобрении» и уйдёт менеджеру (уведомление в Telegram).</div>}
+            {violation && <div className="alert warn">Долг превысит лимит. Заказ сохранится как «Новый» с этим замечанием.</div>}
           </>
         );
       }}
@@ -433,8 +429,7 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
           try {
             const saved = await ordersApi.save(kind, client, values, lines, editId, editId ? undefined : source?.id);
             qc.invalidateQueries({ queryKey: ['orders'] });
-            const pending = saved.status === 'На одобрении';
-            toast(pending ? `Заказ ${saved.code} сохранён и отправлен на одобрение: ${saved.violation}` : `Заказ ${saved.code} сохранён`);
+            toast(saved.violation ? `Заказ ${saved.code} сохранён. Замечания: ${saved.violation}` : `Заказ ${saved.code} сохранён`);
             if (editId || label === 'Сохранить') nav(`/orders/${saved.id}`);
             else setClient(null);
           } catch (e) {
@@ -450,12 +445,12 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
             agent: values.agent, warehouse: values.warehouse, direction: values.direction, priceType: values.priceType, paymentMethod: values.paymentMethod,
             orderedAt: values.orderedAt, shipDate: values.shipDate, tag: values.tag ?? '', comment: values.comment ?? '',
             total: kind === 'Возврат с полки' ? -total : total, qty: lines.reduce((s, l) => s + l.blocks * l.inBlock + l.qty, 0),
-            status: violation ? 'На одобрении' : 'Новый', violation: violation ? 'Превышен лимит долга' : '', updatedAt: new Date().toISOString(),
+            status: 'Новый', violation: violation ? 'Превышен лимит долга' : '', updatedAt: new Date().toISOString(),
           });
           db.orderLines = db.orderLines.filter((l) => l.orderId !== source.id);
           mkLines(source.id);
           qc.invalidateQueries({ queryKey: ['orders'] });
-          toast(violation ? 'Изменения сохранены, заказ ушёл на одобрение' : 'Изменения сохранены');
+          toast('Изменения сохранены');
           return nav(`/orders/${source.id}`);
         }
         const id = newId('o');
@@ -463,7 +458,7 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
           id,
           code: `ORD-${String(41301 + db.orders.length).padStart(6, '0')}`,
           kind,
-          status: violation ? 'На одобрении' : 'Новый',
+          status: 'Новый',
           violation: violation ? 'Превышен лимит долга' : '',
           subStatus: '',
           client: client.name,
@@ -491,7 +486,7 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
         });
         mkLines(id);
         qc.invalidateQueries({ queryKey: ['orders'] });
-        toast(violation ? 'Заказ сохранён и отправлен на одобрение' : 'Заказ сохранён');
+        toast('Заказ сохранён');
         if (label === 'Сохранить') nav(`/orders/${id}`);
         else setClient(null);
       }}
@@ -501,7 +496,6 @@ export function OrderCreatePage({ kind: kindProp = 'Продажа', editId }: {
 
 // ---------- просмотр заказа ----------
 const NEXT: Record<string, string[]> = {
-  'На одобрении': ['Новый', 'Отклонён'],
   Новый: ['Отгружен', 'Отменён'],
   Отгружен: ['Доставлен', 'Возврат', 'Отменён'],
   Доставлен: ['Возврат'],
@@ -546,7 +540,7 @@ export function OrderViewPage() {
     Object.assign(o, { status: st, violation: st === 'Новый' ? '' : o.violation });
     refresh(`Статус: ${st}`);
   };
-  const editable = ['Новый', 'На одобрении'].includes(o.status);
+  const editable = o.status === 'Новый';
   const kv: [string, ReactNode][] = [
     ['Клиент', <Link to={`/clients/${o.clientId}`}>{o.client}</Link>],
     ['Тип', o.kind],
@@ -592,7 +586,7 @@ export function OrderViewPage() {
           <button className="btn" onClick={() => setParams({ action: 'quick' })}>
             Быстрое редактирование
           </button>
-          <button className="btn" onClick={() => nav(`/orders/${o.id}/edit`)} disabled={!editable} title={editable ? '' : 'Редактировать можно заказ в статусе «Новый» или «На одобрении»'}>
+          <button className="btn" onClick={() => nav(`/orders/${o.id}/edit`)} disabled={!editable} title={editable ? '' : 'Редактировать можно заказ в статусе «Новый»'}>
             <Pencil size={16} /> Редактировать
           </button>
           {['Отгружен', 'Доставлен'].includes(o.status) && (
@@ -603,9 +597,9 @@ export function OrderViewPage() {
           {NEXT[o.status] && <Dropdown primary label="Изменить статус" right items={NEXT[o.status].map((st) => ({ label: st, onClick: () => setStatus(st) }))} />}
         </div>
       </div>
-      {o.status === 'На одобрении' && (
+      {o.status === 'Новый' && o.violation && (
         <div className="alert warn">
-          Нарушения: <strong>{o.violation || '—'}</strong>. Баланс клиента {money(o.clientBalance)} сум. Одобрите или отклоните заказ.
+          Замечания: <strong>{o.violation}</strong>. Баланс клиента {money(o.clientBalance)} сум.
         </div>
       )}
       <div className="grid-2">
@@ -796,16 +790,16 @@ function OrdersMapPage() {
     }
   }
   const pts = db.orders
-    .filter((o) => (selected.length ? selected.includes(o.id) : ['Новый', 'Отгружен', 'На одобрении'].includes(o.status)))
+    .filter((o) => (selected.length ? selected.includes(o.id) : ['Новый', 'Отгружен'].includes(o.status)))
     .map((o) => {
       const c = db.clients.find((x) => x.id === o.clientId)!;
       return { id: o.id, lat: c.lat, lng: c.lng, label: `${o.code} · ${o.client}`, sub: `${o.status} · ${money(o.total)} сум`, color: o.status === 'Новый' ? '#3b4fd9' : o.status === 'Отгружен' ? '#d9a20b' : '#d9822b' };
     });
   return (
     <div className="page">
-      <PageHeader title="Заявки на карте" sub={selected.length ? `Выбранные заказы: ${pts.length}` : 'Новые, на одобрении и отгруженные заказы'}>
+      <PageHeader title="Заявки на карте" sub={selected.length ? `Выбранные заказы: ${pts.length}` : 'Новые и отгруженные заказы'}>
         <span className="row small">
-          <span className="dot" style={{ background: '#3b4fd9' }} /> Новый <span className="dot" style={{ background: '#d9a20b' }} /> Отгружен <span className="dot" style={{ background: '#d9822b' }} /> На одобрении
+          <span className="dot" style={{ background: '#3b4fd9' }} /> Новый <span className="dot" style={{ background: '#d9a20b' }} /> Отгружен
         </span>
       </PageHeader>
       <MapView points={pts} height={640} />

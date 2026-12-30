@@ -29,7 +29,6 @@ from app.modules.telegram.models import Binding, LinkCode, Message
 from app.modules.telegram.texts import (
     BTN_ACT,
     BTN_BALANCE,
-    BTN_PENDING,
     CLIENT_HELP,
     DOC_NAMES,
     EMPLOYEE_HELP,
@@ -62,11 +61,6 @@ async def _keyboard(session: AsyncSession, bindings: list[Binding]) -> dict | No
     row = []
     if any(b.party_type == "client" for b in bindings):
         row += [BTN_BALANCE, BTN_ACT]
-    for b in bindings:
-        if b.party_type == "employee" and (u := await _employee_user(session, b)):
-            if "orders.approve" in await effective_permissions(session, u):
-                row.append(BTN_PENDING)
-                break
     return {"keyboard": [[{"text": t} for t in row]], "resize_keyboard": True} if row else {"remove_keyboard": True}
 
 
@@ -98,8 +92,6 @@ async def _message(session: AsyncSession, api: TelegramApi, msg: dict) -> None:
     elif text in ("/act", BTN_ACT) and clients:
         for b in clients:
             await _send_act(session, api, chat_id, b.party_id)
-    elif text in ("/pending", BTN_PENDING) and staff:
-        await _send_pending(session, api, chat_id, staff)
     elif text == "/stop":
         for b in bindings:
             await session.delete(b)
@@ -238,24 +230,6 @@ async def _approver(session: AsyncSession, staff: list[Binding]) -> User | None:
         if (u := await _employee_user(session, b)) and "orders.approve" in await effective_permissions(session, u):
             return u
     return None
-
-
-async def _send_pending(session: AsyncSession, api: TelegramApi, chat_id: int, staff: list[Binding]) -> None:
-    if not await _approver(session, staff):
-        await api.send_message(chat_id, "У вас нет права одобрять заказы.")
-        return
-    orders = (
-        await session.scalars(
-            select(SalesOrder).where(SalesOrder.status == "pending_approval").order_by(SalesOrder.ordered_at).limit(10)
-        )
-    ).all()
-    if not orders:
-        await api.send_message(chat_id, "Заказов на одобрении нет 👍")
-        return
-    for o in orders:
-        client = await session.get(Client, o.client_id)
-        agent = await session.get(Employee, o.agent_id) if o.agent_id else None
-        await api.send_message(chat_id, notify.order_text(o, client, agent), markup(notify.order_buttons(o.id)))
 
 
 # ---------- кнопки ----------

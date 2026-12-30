@@ -212,7 +212,7 @@ function LimitsModal({ onClose }: { onClose: () => void }) {
           <input className="input" type="number" min={0} value={days} onChange={(e) => setDays(e.target.value)} />
         </label>
       </div>
-      <div className="small muted">При превышении лимита новый заказ получает статус «На одобрении».</div>
+      <div className="small muted">При превышении лимита заказ создаётся как обычно, но с замечанием «Превышен лимит долга».</div>
     </Modal>
   );
 }

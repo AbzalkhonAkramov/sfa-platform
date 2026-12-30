@@ -85,32 +85,3 @@ async def payment_disputed(session: AsyncSession, p, client: Client) -> None:
         f"на {money(p.amount)}" + (f" (принял {esc(who.full_name)})" if who else "") + "."
     )
     _queue(session, targets, "payment_disputed", p.id, text)
-
-
-def order_text(order, client: Client | None, agent: Employee | None) -> str:
-    lines = [
-        f"<b>Заказ № {esc(order.number)}</b> — на одобрении",
-        f"Клиент: {esc(client.name if client else '—')}",
-        f"Сумма: <b>{money(order.total)}</b>",
-    ]
-    if agent:
-        lines.append(f"Агент: {esc(agent.full_name)}")
-    if order.violations:
-        lines.append("Нарушения:\n" + "\n".join(f"• {esc(v)}" for v in order.violations))
-    return "\n".join(lines)
-
-
-def order_buttons(order_id: uuid.UUID):
-    return inline([[("✅ Одобрить", f"ord:ok:{order_id}"), ("⛔ Отклонить", f"ord:no:{order_id}")]])
-
-
-async def order_pending(session: AsyncSession, order) -> None:
-    """Тем, кто может одобрять: заказ ушёл на одобрение."""
-    if not _enabled() or order.status != "pending_approval":
-        return
-    targets = await staff_with(session, "orders.approve")
-    if not targets:
-        return
-    client = await session.get(Client, order.client_id)
-    agent = await session.get(Employee, order.agent_id) if order.agent_id else None
-    _queue(session, targets, "order_pending", order.id, order_text(order, client, agent), order_buttons(order.id))

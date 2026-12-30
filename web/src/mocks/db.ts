@@ -208,7 +208,7 @@ db.suppliers = dict('sup', ['Основной поставщик', 'Постав
 db.cashboxes = dict('cb', ['Основная касса', 'Касса направления 2', 'Безналичный счёт'], (_n, i) => ({ cashier: db.cashiers[i % 2].name, balance: round(int(1000, 60000) * 1000) }));
 
 // ---------- заказы ----------
-export const ORDER_STATUSES = ['На одобрении', 'Новый', 'Отгружен', 'Доставлен', 'Возврат', 'Отменён', 'Отклонён'];
+export const ORDER_STATUSES = ['Новый', 'Отгружен', 'Доставлен', 'Возврат', 'Отменён', 'Отклонён'];
 export const ORDER_KINDS = ['Продажа', 'Возврат с полки', 'Обмен'];
 db.orders = [];
 db.orderLines = [];
@@ -218,7 +218,7 @@ for (let i = 0; i < 180; i++) {
   const d = Math.floor(i / 14);
   const kind = i % 23 === 0 ? 'Возврат с полки' : i % 31 === 0 ? 'Обмен' : 'Продажа';
   let status: string;
-  if (d === 0) status = pick(['Новый', 'Новый', 'На одобрении', 'Отгружен']);
+  if (d === 0) status = pick(['Новый', 'Новый', 'Новый', 'Отгружен']);
   else if (d < 3) status = pick(['Отгружен', 'Доставлен', 'Доставлен', 'Новый']);
   else status = pick(['Доставлен', 'Доставлен', 'Доставлен', 'Отменён', 'Возврат']);
   const id = uid('o');
@@ -246,7 +246,7 @@ for (let i = 0; i < 180; i++) {
     territory: client.territory,
     agent: agent.name,
     supervisor: agent.supervisor,
-    expeditor: status === 'Новый' || status === 'На одобрении' ? '' : client.expeditor,
+    expeditor: status === 'Новый' ? '' : client.expeditor,
     warehouse: db.warehouses.find((w) => w.direction === agent.direction)?.name ?? '',
     direction: agent.direction,
     priceType: 'Продажа',
@@ -259,7 +259,7 @@ for (let i = 0; i < 180; i++) {
     shipDate: daysAgo(Math.max(d - 1, 0), 9),
     tag: rnd() > 0.9 ? 'Срочно' : '',
     comment: rnd() > 0.85 ? pick(db.orderComments).name : '',
-    violation: status === 'На одобрении' ? pick(['Превышен лимит долга', 'Просрочка оплаты', 'Сумма меньше минимальной']) : '',
+    violation: status === 'Новый' && i % 4 === 0 ? pick(['Превышен лимит долга', 'Просрочка оплаты', 'Сумма меньше минимальной']) : '',
     createdBy: agent.name,
     source: rnd() > 0.15 ? 'Мобильное приложение' : 'Веб',
   });
@@ -442,7 +442,6 @@ db.kpiSets = [
 ];
 db.limits = db.agents.slice(0, 10).map((a, i) => ({ id: uid('lim'), agent: a.name, product: db.products[i * 3].name, limit: int(20, 200), used: int(0, 20) }));
 db.notifications = [
-  { id: uid('n'), date: daysAgo(0, 10), text: '3 заказа ждут одобрения', kind: 'Заказы' },
   { id: uid('n'), date: daysAgo(0, 9), text: '5 оплат ждут подтверждения кассиром', kind: 'Касса' },
   { id: uid('n'), date: daysAgo(1, 17), text: '2 новых клиента ждут проверки', kind: 'Клиенты' },
 ];

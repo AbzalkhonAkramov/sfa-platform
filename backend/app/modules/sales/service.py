@@ -1,9 +1,8 @@
-"""Заказы: сборка из входных данных, правила одобрения, резерв и складские эффекты статусов.
+"""Заказы: сборка из входных данных, замечания, резерв и складские эффекты статусов.
 
 Переходы:
-  создан → pending_approval (есть нарушения) | new           резерв +
-  approve: pending_approval → new
-  reject:  pending_approval → rejected                        резерв −
+  создан → new (замечания сохраняются в violations, но заказ не останавливают)  резерв +
+  approve/reject и pending_approval — только для старых заказов, новые туда не попадают
   ship:    new → shipped                                      резерв −, FIFO-списание (возврат с полки — приход)
   deliver: shipped → delivered
   partial_return: shipped/delivered                           приход возвращённого, сумма заказа уменьшается
@@ -189,7 +188,7 @@ def totals(order: SalesOrder, lines: list[SalesOrderLine]) -> None:
 async def check_rules(
     session: AsyncSession, order: SalesOrder, lines: list[SalesOrderLine], client: Client
 ) -> list[str]:
-    """Нарушения не блокируют заказ, а отправляют его на одобрение."""
+    """Замечания к заказу: показываются офису и агенту, заказ не останавливают."""
     v: list[str] = []
     if client.status == "pending":
         v.append("Клиент не подтверждён")
