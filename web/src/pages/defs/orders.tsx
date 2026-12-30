@@ -18,7 +18,7 @@ import { downloadTemplate } from '@/lib/files';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isServerMode } from '@/api/auth';
 import { errorText } from '@/api/http';
-import { actionFor, invoicesXlsx, ordersApi, printOrderIds } from '@/api/orders';
+import { actionFor, ordersApi, ordersXlsx, printOrderIds } from '@/api/orders';
 
 
 // ---------- служебные действия по заказам ----------
@@ -274,7 +274,11 @@ const ordersDef: ListDef = {
       label: 'Накладные',
       items: [
         { label: 'Накладные', onClick: (rows, sel) => printOrders('invoice', rows, sel) },
-        { label: 'Накладные (Excel)', onClick: (rows, sel) => invoicesXlsx(pickOrders(rows, sel).map((r) => r.id)) },
+        { label: "Yuk xatlari (o'zbekcha)", onClick: (rows, sel) => printOrderIds('invoice', pickOrders(rows, sel).map((r) => r.id), { lang: 'uz' }) },
+        { label: 'Накладные (Excel)', onClick: (rows, sel) => ordersXlsx('invoices', pickOrders(rows, sel).map((r) => r.id)) },
+        { label: "Yuk xatlari (Excel, o'zbekcha)", onClick: (rows, sel) => ordersXlsx('invoices', pickOrders(rows, sel).map((r) => r.id), 'uz') },
+        { label: 'Загрузочный лист по агентам (Excel)', onClick: (rows, sel) => ordersXlsx('load-sheets', pickOrders(rows, sel).map((r) => r.id)) },
+        { label: "Yuklash varaqasi agentlar bo'yicha (Excel, o'zbekcha)", onClick: (rows, sel) => ordersXlsx('load-sheets', pickOrders(rows, sel).map((r) => r.id), 'uz') },
         { label: 'Загрузочный лист склада', onClick: (rows, sel) => printOrders('load-sheet', rows, sel) },
         { label: 'Лист экспедитора', onClick: (rows, sel) => printOrders('expeditor-sheet', rows, sel) },
         { label: 'Реестр', onClick: (rows, sel) => printOrders('registry', rows, sel) },
@@ -585,7 +589,9 @@ export function OrderViewPage() {
             icon={<Printer size={16} />}
             items={[
               { label: 'Накладная', onClick: () => printOrderIds('invoice', [o.id]) },
-              { label: 'Накладная (Excel)', onClick: () => invoicesXlsx([o.id]) },
+              { label: "Yuk xati (o'zbekcha)", onClick: () => printOrderIds('invoice', [o.id], { lang: 'uz' }) },
+              { label: 'Накладная (Excel)', onClick: () => ordersXlsx('invoices', [o.id]) },
+              { label: "Yuk xati (Excel, o'zbekcha)", onClick: () => ordersXlsx('invoices', [o.id], 'uz') },
               { label: 'Загрузочный лист', onClick: () => printOrderIds('load-sheet', [o.id]) },
               { label: 'Лист экспедитора', onClick: () => printOrderIds('expeditor-sheet', [o.id]) },
             ]}

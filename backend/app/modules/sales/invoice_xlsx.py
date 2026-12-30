@@ -20,6 +20,37 @@ WRAP = Alignment(vertical="center", wrap_text=True)
 WIDTHS = {"A": 3, "B": 20, "C": 7, "D": 8, "E": 11, "F": 4}
 NAME_CHARS = 24  # примерно столько символов 8-м кеглем влезает в строку колонки B
 
+T = {
+    "ru": {
+        "sheet": "Накладные",
+        "title": "ЗАКАЗ №{n} от {d}",
+        "client": "Клиент",
+        "address": "Адрес",
+        "phone": "Тел",
+        "agent": "Агент",
+        "expeditor": "Экспедитор",
+        "cols": ("№", "Наименование", "Кол-во", "Цена", "Сумма"),
+        "total": "Итог",
+        "cur": "сум",
+        "gave": "Отпустил",
+        "took": "Принял",
+    },
+    "uz": {
+        "sheet": "Yuk xatlari",
+        "title": "BUYURTMA №{n}, {d}",
+        "client": "Mijoz",
+        "address": "Manzil",
+        "phone": "Tel",
+        "agent": "Agent",
+        "expeditor": "Ekspeditor",
+        "cols": ("№", "Nomi", "Soni", "Narxi", "Summa"),
+        "total": "Jami",
+        "cur": "so'm",
+        "gave": "Topshirdi",
+        "took": "Qabul qildi",
+    },
+}
+
 
 @dataclass
 class InvoiceLine:
@@ -45,21 +76,18 @@ def _n(v: Decimal) -> int | float:
     return int(v) if v == v.to_integral_value() else float(v)
 
 
-def _money(v: Decimal) -> str:
-    return f"{_n(v):,} сум"
-
-
-def build(invoices: list[Invoice]) -> bytes:
+def build(invoices: list[Invoice], lang: str = "ru") -> bytes:
+    t = T[lang]
     wb = Workbook()
     ws = wb.active
-    ws.title = "Накладные"
+    ws.title = t["sheet"]
     for col, w in WIDTHS.items():
         ws.column_dimensions[col].width = w
         if col != "F":
             ws.column_dimensions[chr(ord(col) + 6)].width = w
     r = 1
     for inv in invoices:
-        r = _block(ws, r, inv)
+        r = _block(ws, r, inv, t)
         ws.row_breaks.append(Break(id=r - 1))
     ws.print_area = f"A1:K{max(r - 1, 1)}"
     ws.page_setup.paperSize = ws.PAPERSIZE_A4
@@ -74,15 +102,15 @@ def build(invoices: list[Invoice]) -> bytes:
     return buf.getvalue()
 
 
-def _block(ws, r: int, inv: Invoice) -> int:
+def _block(ws, r: int, inv: Invoice, t: dict) -> int:
     """Пишет один заказ (оба экземпляра), возвращает номер следующей свободной строки."""
     head = [
-        (f"ЗАКАЗ №{inv.number} от {inv.date}", FB),
-        (f"Клиент: {inv.client}", F),
-        (f"Адрес: {inv.address}", F),
-        (f"Тел: {inv.phone}", F),
-        (f"Агент: {inv.agent}", F),
-        (f"Экспедитор: {inv.expeditor}", F),
+        (t["title"].format(n=inv.number, d=inv.date), FB),
+        (f"{t['client']}: {inv.client}", F),
+        (f"{t['address']}: {inv.address}", F),
+        (f"{t['phone']}: {inv.phone}", F),
+        (f"{t['agent']}: {inv.agent}", F),
+        (f"{t['expeditor']}: {inv.expeditor}", F),
     ]
     qty = sum((ln.qty for ln in inv.lines), Decimal(0))
     total = sum((ln.sum for ln in inv.lines), Decimal(0))
@@ -97,7 +125,7 @@ def _block(ws, r: int, inv: Invoice) -> int:
             cell = c(1, row)
             cell.value, cell.font, cell.alignment = text, font, LEFT
         row = r + len(head)
-        for j, title in enumerate(("№", "Наименование", "Кол-во", "Цена", "Сумма")):
+        for j, title in enumerate(t["cols"]):
             cell = c(1 + j, row)
             cell.value, cell.font, cell.alignment, cell.border = title, FB, CENTER, BOX
         for k, ln in enumerate(inv.lines, 1):
@@ -112,13 +140,13 @@ def _block(ws, r: int, inv: Invoice) -> int:
         row += 1
         for j in range(5):
             c(1 + j, row).border = BOX
-        for col, v, al in ((2, "Итог", LEFT), (3, _n(qty), RIGHT), (5, _money(total), RIGHT)):
+        for col, v, al in ((2, t["total"], LEFT), (3, _n(qty), RIGHT), (5, f"{_n(total):,} {t['cur']}", RIGHT)):
             cell = c(col, row)
             cell.value, cell.font, cell.alignment = v, FB, al
         row += 1
         ws.merge_cells(start_row=row, start_column=2 + off, end_row=row, end_column=3 + off)
         ws.merge_cells(start_row=row, start_column=4 + off, end_row=row, end_column=5 + off)
-        for col, v in ((2, "Отпустил: _______________________"), (4, "Принял: _______________________")):
+        for col, v in ((2, f"{t['gave']}: _______________________"), (4, f"{t['took']}: _______________________")):
             cell = c(col, row)
             cell.value, cell.font, cell.alignment = v, F, WRAP
         ws.row_dimensions[row].height = 24.95
