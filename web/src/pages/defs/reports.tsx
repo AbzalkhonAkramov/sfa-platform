@@ -15,6 +15,7 @@ import { DIM_TITLE, loadOrderLines, loadSales, templatesApi, type Dim } from '@/
 import { loadMovements } from '@/api/stockDocs';
 import { ServerReport } from './warehouse';
 import { fieldServerPages } from './field';
+import { AgentOrdersPage } from './agentOrdersServer';
 
 const SOLD = ['Отгружен', 'Доставлен'];
 const sold = () => db.orders.filter((o) => SOLD.includes(o.status) && o.kind === 'Продажа');
@@ -616,7 +617,7 @@ function ServerExportPage() {
 }
 
 const serverPages: Record<string, () => ReactNode> = {
-  '/reports/agents': sr('Заказы по агентам', sales(['agent']), [...aggCols('Агент'), ...marginCols], { filters: [{ key: 'name', label: 'Агент' }] }),
+  '/reports/agents': () => <AgentOrdersPage />,
   '/reports/clients': sr('Продажи по клиентам', sales(['client']), [...aggCols('Клиент'), ...marginCols]),
   '/reports/products': sr(
     'Продажи по товарам (SKU)',
